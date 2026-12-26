@@ -1,7 +1,10 @@
-name: Proposal
-description: Something strayauth should do
-labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: >
+        If strayauth called a faulty contract clean, or you found a fault in somebody's live contract, do not post it here.
+        [SECURITY.md](https://github.com/standing-order-labs/strayauth/blob/main/SECURITY.md) says where it goes.
+        The maintainer turns accepted ideas into issues and credits you.
   - type: textarea
     id: problem
     attributes:
