@@ -53,4 +53,4 @@ strayauth replay --rpc-url "$STELLAR_RPC_URL" --allow claim --tx "$TX"
 ## If you find one in someone else's contract
 
 Tell the owners in private first. A stray entry on a live contract can cost their users money, and a
-public issue tells everyone before it is repaired.
+public post tells everyone before it is repaired.

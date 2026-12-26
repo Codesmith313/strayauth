@@ -127,7 +127,7 @@ Read from source on 2026-12-23. They solve different problems, and you may want 
 | [Breakwater](https://github.com/Belvast-Innovation/Breakwater) | Runs random sequences of calls against invariants that you declare. | Finds faults that need several calls, which strayauth does not look for. It calls your functions as a whole and does not submit part of an authorization alone. Read on 2026-12-24, from its README and its code for authorization. |
 | `mock_all_auths` in soroban-sdk | Refuses a call that has a stray entry. | The first line of defence, and free. It says that the call has one, not whether it can be used or what is lost. A test can turn it off with `mock_all_auths_allowing_non_root_auth`. |
 
-If we describe your project wrongly, please open an issue.
+If we describe your project wrongly, please say so in [Q&A](https://github.com/standing-order-labs/strayauth/discussions/categories/q-a).
 
 ## Limitations
 
@@ -143,11 +143,12 @@ Next are real signatures for smart wallets, more orders of submission, and a rel
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md). Issues get a first answer within 5 business days.
-Report security problems in private, as [SECURITY.md](SECURITY.md) explains.
+Start with [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems in private, as [SECURITY.md](SECURITY.md) explains.
 
-To ask something, share what you are building, or
-say what must stay together in your contract, use [Discussions](https://github.com/standing-order-labs/strayauth/discussions).
+Bugs and questions go to [Q&A](https://github.com/standing-order-labs/strayauth/discussions/categories/q-a), and ideas to
+[Ideas](https://github.com/standing-order-labs/strayauth/discussions/categories/ideas). The maintainer turns
+accepted ones into issues and credits you. A first answer comes within 5 business days. To share what you
+are building, or to say what must stay together in your contract, use [Discussions](https://github.com/standing-order-labs/strayauth/discussions).
 
 Part of [Standing Order Labs](https://github.com/standing-order-labs), which builds tools for payments
 that do only what was agreed. Licensed under [Apache-2.0](LICENSE).
