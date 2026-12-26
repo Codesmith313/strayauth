@@ -1,12 +1,20 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" width="100%" alt="strayauth: tests whether part of a signed Soroban call can be used alone. A signed deposit call has three inner calls, and one, transfer, has broken away.">
+</p>
+
+<p align="center">
+  <a href="https://github.com/standing-order-labs/strayauth/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/standing-order-labs/strayauth/ci.yml?branch=main&amp;style=for-the-badge&amp;label=CI" height="20" alt="CI"></a>
+  <a href="https://github.com/standing-order-labs/strayauth/releases/latest"><img src="https://img.shields.io/github/v/release/standing-order-labs/strayauth?style=for-the-badge&amp;color=0969da" height="20" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-57606a?style=for-the-badge" height="20" alt="License: Apache-2.0"></a>
+  <a href="#status"><img src="https://img.shields.io/badge/status-early%2C%20unaudited-d4541b?style=for-the-badge" height="20" alt="Status: early, unaudited"></a>
+  <a href="docs/getting-started.md"><img src="https://img.shields.io/badge/getting%20started-guide-0b6e69?style=for-the-badge" height="20" alt="Getting started"></a>
+  <a href="https://github.com/standing-order-labs/strayauth/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22"><img src="https://img.shields.io/github/issues/standing-order-labs/strayauth/good%20first%20issue?style=for-the-badge&amp;label=good%20first%20issues&amp;color=7057ff" height="20" alt="Open good first issues"></a>
+</p>
+
 # strayauth
 
 Test whether part of a signed Soroban call can be submitted on its own. For people who write Stellar
 contracts that move something on behalf of a user.
-
-[![CI](https://github.com/standing-order-labs/strayauth/actions/workflows/ci.yml/badge.svg)](https://github.com/standing-order-labs/strayauth/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/standing-order-labs/strayauth)](https://github.com/standing-order-labs/strayauth/releases/latest)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Status: early, unaudited](https://img.shields.io/badge/status-early%20%C2%B7%20unaudited-orange)](#status)
 
 ## The problem
 
