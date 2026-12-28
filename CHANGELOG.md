@@ -5,7 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- `strayauth entries` and `strayauth replay` read the transaction from a file with `--tx-file`, which works the
+  same in every shell ([#10](https://github.com/standing-order-labs/strayauth/issues/10)).
 
 ## 0.1.1 - 2026-12-24
 
