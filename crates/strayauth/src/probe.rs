@@ -383,7 +383,7 @@ impl<'a, S> Probe<'a, S> {
                 Verdict::Broken(broken)
             },
             watched,
-            differences: state::differences(&base.writes, &writes),
+            differences: state::differences(&base.writes, &writes, self.delay > 0),
         })
     }
 
@@ -391,8 +391,9 @@ impl<'a, S> Probe<'a, S> {
     fn writes(&self, start: &state::State, env: &Env) -> state::Writes {
         let ledger = self.ledger.as_ref().map(|ledger| ledger().source);
         state::writes(start, &state::read(env), |key| {
-            let (entry, _) = ledger.as_ref()?.get(&Rc::new(key.clone())).ok()??;
-            Some(entry.data.clone())
+            let (entry, until) = ledger.as_ref()?.get(&Rc::new(key.clone())).ok()??;
+            let expired = state::has_expired(key, until, env.ledger().sequence());
+            (!expired).then(|| entry.data.clone())
         })
     }
 
