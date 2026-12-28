@@ -5,7 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
-Nothing yet.
+### Changed
+
+- When the code of an invariant or a watched number panics after a replay, that entry is shown as not checked,
+  with the name, and the other entries still get their results. When it panics before any replay, the probe
+  ends in the new error `ProbeError::Panicked` with the name. Before, the panic ended the whole probe
+  ([#47](https://github.com/standing-order-labs/strayauth/issues/47)).
+- `Skip` has a new case, `Panicked`, and is not `Copy` any more, because it holds the name. Code that matches
+  every case of `Skip` or `ProbeError` has to add the new ones.
 
 ## 0.1.1 - 2026-12-24
 
