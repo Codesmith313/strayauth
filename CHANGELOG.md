@@ -5,7 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- Reports show what a ledger entry holds before the call, after the whole call and after the replay, when these
+  values are whole numbers. JSON has them as `before`, `intended` and `detached`, and the library as
+  `Difference::numbers` ([#24](https://github.com/standing-order-labs/strayauth/issues/24)).
+
+### Fixed
+
+- A temporary entry whose lifetime has ended counts as missing. Before, its old value was compared, although no
+  contract can read it any more.
 
 ## 0.1.1 - 2026-12-24
 

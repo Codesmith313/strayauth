@@ -49,7 +49,7 @@ A repeatable scenario. All methods return the probe, so they chain.
 | `verdict` | See [Concepts](../concepts.md#verdicts). |
 | `after` | Earlier stray entries that had to go first. |
 | `watched` | Watched numbers: before, as intended, after the replay. |
-| `differences` | Ledger entries that end up differently. |
+| `differences` | Ledger entries that end up differently. `numbers` holds the values before, as intended and after the replay, if they are whole numbers. |
 | `call_still_works` | Whether the user's own call works after the replay. |
 
 ## Stability
