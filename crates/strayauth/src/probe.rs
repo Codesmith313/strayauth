@@ -43,6 +43,9 @@ pub enum ProbeError {
     /// This invariant is already false before or after the ordinary call, so it says nothing
     /// about replays.
     InvariantNeverHeld(String),
+    /// The code of this invariant or watched number panicked before or after the ordinary call, so
+    /// there is nothing to compare a replay with.
+    Panicked(String),
     /// The closures did not build the same ledger or the same call in every run, so a replay would
     /// be compared with something else. Says what differed.
     NotRepeatable(String),
@@ -63,6 +66,10 @@ impl std::fmt::Display for ProbeError {
             Self::InvariantNeverHeld(name) => {
                 write!(f, "invariant `{name}` is false even without a replay")
             }
+            Self::Panicked(name) => write!(
+                f,
+                "the code of the invariant or watched number `{name}` panicked even without a replay"
+            ),
             Self::NotRepeatable(what) => {
                 write!(
                     f,
@@ -227,6 +234,8 @@ impl<'a, S> Probe<'a, S> {
     }
 
     /// Report a number, such as a balance, before the call, after it, and after a replay.
+    ///
+    /// If `read` panics after a replay, the entry is [`Skip::Panicked`] with this name.
     pub fn watch(mut self, name: impl Into<String>, read: impl Fn(&Env, &S) -> i128 + 'a) -> Self {
         self.numbers.push((name.into(), Box::new(read)));
         self
@@ -234,6 +243,9 @@ impl<'a, S> Probe<'a, S> {
 
     /// Add something that must be true before the call, after the call, and after any part of the
     /// call is submitted alone. For a vault: "tokens held equal shares issued".
+    ///
+    /// If `holds` panics after a replay, that does not count as broken. The entry is
+    /// [`Skip::Panicked`] with this name, and every assertion fails on it.
     pub fn invariant(
         mut self,
         name: impl Into<String>,
@@ -351,9 +363,12 @@ impl<'a, S> Probe<'a, S> {
             Failure::Exhausted => Verdict::Skipped(Skip::Exhausted),
         })?;
         let writes = self.writes(&start, &env);
-        let broken = self.broken(&env, &state);
+        // After a panic the environment is not used again. The next replay starts in a new one.
+        let panicked = |name| Verdict::Skipped(Skip::Panicked(name));
+        let broken = self.broken(&env, &state).map_err(panicked)?;
         let watched = self
             .read(&env, &state)
+            .map_err(panicked)?
             .into_iter()
             .enumerate()
             .map(|(i, detached)| Watched {
@@ -396,24 +411,28 @@ impl<'a, S> Probe<'a, S> {
         })
     }
 
-    fn read(&self, env: &Env, state: &S) -> std::vec::Vec<i128> {
+    /// The watched numbers, or the name of the first one whose code panicked.
+    fn read(&self, env: &Env, state: &S) -> Result<std::vec::Vec<i128>, String> {
         self.numbers
             .iter()
-            .map(|(_, read)| read(env, state))
+            .map(|(name, read)| named(name, || read(env, state)))
             .collect()
     }
 
-    /// Names of the invariants that are false now.
-    fn broken(&self, env: &Env, state: &S) -> std::vec::Vec<String> {
-        self.invariants
-            .iter()
-            .filter(|(_, holds)| !holds(env, state))
-            .map(|(name, _)| name.clone())
-            .collect()
+    /// Names of the invariants that are false now, or the name of the first one whose code panicked.
+    fn broken(&self, env: &Env, state: &S) -> Result<std::vec::Vec<String>, String> {
+        let mut broken = std::vec::Vec::new();
+        for (name, holds) in &self.invariants {
+            if !named(name, || holds(env, state))? {
+                broken.push(name.clone());
+            }
+        }
+        Ok(broken)
     }
 
     fn check_invariants(&self, env: &Env, state: &S) -> Result<(), ProbeError> {
-        match self.broken(env, state).into_iter().next() {
+        let broken = self.broken(env, state).map_err(ProbeError::Panicked)?;
+        match broken.into_iter().next() {
             Some(name) => Err(ProbeError::InvariantNeverHeld(name)),
             None => Ok(()),
         }
@@ -445,7 +464,7 @@ impl<'a, S> Probe<'a, S> {
     ) -> Result<Baseline, ProbeError> {
         let (env, state, _) = self.again(&first)?;
         self.check_invariants(&env, &state)?;
-        let before = self.read(&env, &state);
+        let before = self.read(&env, &state).map_err(ProbeError::Panicked)?;
         let assumed = self.assumed(&state);
         let mut signed = std::vec::Vec::new();
         let mut unsupported = None;
@@ -464,7 +483,7 @@ impl<'a, S> Probe<'a, S> {
             None => ProbeError::NotEnforceable(why.to_string()),
         })?;
         self.check_invariants(&env, &state)?;
-        let after = self.read(&env, &state);
+        let after = self.read(&env, &state).map_err(ProbeError::Panicked)?;
         let writes = self.writes(&start, &env);
         let submitter = self
             .submitter
@@ -511,6 +530,12 @@ impl<'a, S> Probe<'a, S> {
         env.set_auths(&[]);
         (env, state, call)
     }
+}
+
+/// Run the author's code and give back its name if it panics. The panic's own message, with the line,
+/// is still printed to standard error.
+fn named<T>(name: &str, code: impl FnOnce() -> T) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(code)).map_err(|_| name.to_string())
 }
 
 fn recorded(env: &Env) -> std::vec::Vec<Entry> {
