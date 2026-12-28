@@ -155,7 +155,7 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems in priva
 
 Bugs and questions go to [Q&A](https://github.com/standing-order-labs/strayauth/discussions/categories/q-a), and ideas to
 [Ideas](https://github.com/standing-order-labs/strayauth/discussions/categories/ideas). The maintainer turns
-accepted ones into issues and credits you. A first answer comes within 5 business days. To share what you
+accepted ones into issues and credits you. A first answer comes within 24 to 48 hours. To share what you
 are building, or to say what must stay together in your contract, use [Discussions](https://github.com/standing-order-labs/strayauth/discussions).
 
 Part of [Standing Order Labs](https://github.com/standing-order-labs), which builds tools for payments
