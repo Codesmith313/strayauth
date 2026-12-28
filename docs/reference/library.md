@@ -23,7 +23,7 @@ A repeatable scenario. All methods return the probe, so they chain.
 | `Probe::new(setup, call)` | The ledger before the call, and the call. |
 | `invariant(name, holds)` | Something that must stay true. |
 | `watch(name, read)` | A number to show in the report. |
-| `later(ledgers)` | Replay after this many ledgers. |
+| `later(ledgers)` | Replay after this many ledgers. If the host cannot work with a delay that long, `run` returns `ProbeError::DelayTooLong`. |
 | `submitted_by(who)` | Name the person who submits the transaction. Their entries are `Covered`. |
 | `assume_signed_by(who)` | Take the approval of a deployed contract, such as a smart wallet, for granted. |
 | `on_ledger(snapshot)` | Start from saved ledger state. |
