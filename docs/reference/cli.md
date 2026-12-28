@@ -14,8 +14,8 @@ Classifies the authorization entries attached to a transaction. Works offline.
 
 | Option | Meaning |
 | --- | --- |
-| `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
 | `--tx-file <PATH>` | A UTF-8 file that holds the transaction. Cannot be combined with `--tx`. |
+| `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
 
 Entries with source-account credentials are reported as covered by the transaction signature. All
 other kinds, including the address-bound ones from CAP-71, can be taken out of the transaction.
@@ -27,8 +27,8 @@ Runs the call locally on a copy of a network's state and replays its stray parts
 | Option | Meaning |
 | --- | --- |
 | `--rpc-url <URL>` | A Stellar RPC server. Also read from `STELLAR_RPC_URL`. Required. |
-| `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
 | `--tx-file <PATH>` | A UTF-8 file that holds the transaction. Cannot be combined with `--tx`. |
+| `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
 | `--later <LEDGERS>` | Submit detached parts this many ledgers from now. Default 0. |
 | `--allow <FUNCTION>` | Accept detached parts that start at this function. Can be repeated. |
 | `--assume-signed <CONTRACT>` | Take the approval of this smart wallet for granted. Can be repeated. |
