@@ -184,15 +184,19 @@ pub(crate) mod tests {
                 sub_invocations: VecM::default(),
             },
         };
-        let (user, relayer) = (1, 3);
-        let plain = envelope(user, None, invoke(args(9, "deposit"), vec![entry]));
-        let bumped = decode(&fee_bump(relayer, &plain)).unwrap();
-        let account = |byte| account(&MuxedAccount::Ed25519(Uint256([byte; 32])));
-        assert_eq!(bumped.source, account(user));
-        assert_ne!(bumped.source, account(relayer));
-        assert_eq!(bumped.call.function(), "deposit");
-        assert_eq!(bumped.auth.len(), 1);
-        assert_eq!(bumped, decode(&plain).unwrap());
+        let (user, operator, relayer) = (1, 2, 3);
+        // With and without a source on the operation, which wins inside a fee bump as well.
+        for (operation_source, source) in [(None, user), (Some(operator), operator)] {
+            let body = invoke(args(9, "deposit"), vec![entry.clone()]);
+            let plain = envelope(user, operation_source, body);
+            let bumped = decode(&fee_bump(relayer, &plain)).unwrap();
+            let account = |byte| account(&MuxedAccount::Ed25519(Uint256([byte; 32])));
+            assert_eq!(bumped.source, account(source));
+            assert_ne!(bumped.source, account(relayer));
+            assert_eq!(bumped.call.function(), "deposit");
+            assert_eq!(bumped.auth.len(), 1);
+            assert_eq!(bumped, decode(&plain).unwrap());
+        }
     }
 
     #[test]
