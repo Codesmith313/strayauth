@@ -33,6 +33,11 @@ Runs the call locally on a copy of a network's state and replays its stray parts
 
 The URL never appears in an error message, because it may contain an API key.
 
+If no detached part starts at a name in `--allow`, a warning on standard error says so. The name may have a
+typing mistake, or its part is refused or tied by now. A part that was skipped was not checked, so it does not
+count as a match, and the name may still be needed. A part that broke an invariant counts as a match. The
+report and the exit code are the same with and without the warning.
+
 RPC methods used: `getLatestLedger`, `getNetwork` and `getLedgerEntries`. None of them changes
 anything.
 
