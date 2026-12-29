@@ -82,8 +82,10 @@ fn account(muxed: &MuxedAccount) -> ScAddress {
 pub(crate) mod tests {
     use super::*;
     use soroban_sdk::xdr::{
-        InvokeContractArgs, InvokeHostFunctionOp, Memo, Preconditions, ScSymbol, SequenceNumber,
-        Transaction, TransactionExt, TransactionV1Envelope, Uint256, VecM, WriteXdr,
+        FeeBumpTransaction, FeeBumpTransactionEnvelope, FeeBumpTransactionExt, InvokeContractArgs,
+        InvokeHostFunctionOp, Memo, Preconditions, ScSymbol, SequenceNumber,
+        SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, Transaction,
+        TransactionExt, TransactionV1Envelope, Uint256, VecM, WriteXdr,
     };
 
     pub(crate) fn args(contract: u8, function: &str) -> InvokeContractArgs {
@@ -132,6 +134,26 @@ pub(crate) mod tests {
         })
     }
 
+    /// The same transaction in an envelope for which another account pays the fee.
+    fn fee_bump(payer: u8, text: &str) -> String {
+        let Ok(TransactionEnvelope::Tx(inner)) =
+            TransactionEnvelope::from_xdr_base64(text, Limits::none())
+        else {
+            panic!("only a plain envelope can be wrapped")
+        };
+        TransactionEnvelope::TxFeeBump(FeeBumpTransactionEnvelope {
+            tx: FeeBumpTransaction {
+                fee_source: MuxedAccount::Ed25519(Uint256([payer; 32])),
+                fee: 200,
+                inner_tx: FeeBumpTransactionInnerTx::Tx(inner),
+                ext: FeeBumpTransactionExt::V0,
+            },
+            signatures: VecM::default(),
+        })
+        .to_xdr_base64(Limits::none())
+        .unwrap()
+    }
+
     fn key_of(address: &ScAddress) -> String {
         address.to_string()
     }
@@ -150,6 +172,31 @@ pub(crate) mod tests {
         let plain = decode(&envelope(2, None, invoke(args(9, "f"), vec![]))).unwrap();
         let nested = decode(&envelope(1, Some(2), invoke(args(9, "f"), vec![]))).unwrap();
         assert_eq!(plain.source, nested.source);
+    }
+
+    /// A relayer pays the fee and wraps what the user signed. Its signature authorizes nothing in the call.
+    #[test]
+    fn a_fee_bump_changes_neither_the_call_nor_the_source() {
+        let entry = SorobanAuthorizationEntry {
+            credentials: SorobanCredentials::SourceAccount,
+            root_invocation: SorobanAuthorizedInvocation {
+                function: SorobanAuthorizedFunction::ContractFn(args(9, "deposit")),
+                sub_invocations: VecM::default(),
+            },
+        };
+        let (user, operator, relayer) = (1, 2, 3);
+        // With and without a source on the operation, which wins inside a fee bump as well.
+        for (operation_source, source) in [(None, user), (Some(operator), operator)] {
+            let body = invoke(args(9, "deposit"), vec![entry.clone()]);
+            let plain = envelope(user, operation_source, body);
+            let bumped = decode(&fee_bump(relayer, &plain)).unwrap();
+            let account = |byte| account(&MuxedAccount::Ed25519(Uint256([byte; 32])));
+            assert_eq!(bumped.source, account(source));
+            assert_ne!(bumped.source, account(relayer));
+            assert_eq!(bumped.call.function(), "deposit");
+            assert_eq!(bumped.auth.len(), 1);
+            assert_eq!(bumped, decode(&plain).unwrap());
+        }
     }
 
     #[test]
