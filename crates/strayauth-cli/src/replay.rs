@@ -280,6 +280,17 @@ mod tests {
     }
 
     #[test]
+    fn a_delay_that_is_too_long_is_an_error_that_names_it() {
+        let (server, tx) = server(u32::MAX);
+        let error = run(server, &tx, u32::MAX, &[]).unwrap_err();
+        assert_eq!(
+            error,
+            ReplayError::Probe(ProbeError::DelayTooLong(u32::MAX))
+        );
+        assert!(error.to_string().contains("4294967295 ledgers is too long"));
+    }
+
+    #[test]
     fn a_newer_protocol_is_an_error_that_says_what_to_do() {
         let (mut server, tx) = server(u32::MAX);
         let lookups = server.lookups.clone();
