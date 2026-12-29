@@ -16,6 +16,7 @@ use std::{
     process::ExitCode,
     str::FromStr,
 };
+use strayauth::Report;
 
 #[derive(Parser)]
 #[command(name = "strayauth", version, about, long_about = None)]
@@ -85,6 +86,19 @@ fn main() -> ExitCode {
     }
 }
 
+/// The names at which no detached part starts, each one once.
+///
+/// A part that broke an invariant counts as a match: the name is spelled correctly. A part that was
+/// skipped does not, because nobody knows whether it can be detached.
+fn unmatched<'a>(allow: &[&'a str], report: &Report) -> std::collections::BTreeSet<&'a str> {
+    let roots = report.detached().filter_map(|finding| finding.entry.root());
+    let detached: Vec<String> = roots.map(|root| root.function()).collect();
+    let names = allow.iter().copied();
+    names
+        .filter(|name| !detached.iter().any(|root| root == name))
+        .collect()
+}
+
 /// Returns whether anything was found.
 fn run(args: Args) -> Result<bool, Box<dyn std::error::Error>> {
     match args.command {
@@ -113,6 +127,9 @@ fn run(args: Args) -> Result<bool, Box<dyn std::error::Error>> {
                 Format::Markdown => print!("{}", markdown::replay(&tx, &report)),
             }
             let allow: Vec<&str> = allow.iter().map(String::as_str).collect();
+            for name in unmatched(&allow, &report) {
+                eprintln!("warning: --allow {name} matched no detached part");
+            }
             let found = report.unexpected(&allow).count() > 0;
             if !found && report.skipped().count() > 0 {
                 return Err("some entries could not be replayed, see SKIPPED above".into());
