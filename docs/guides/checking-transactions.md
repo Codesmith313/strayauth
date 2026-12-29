@@ -16,6 +16,9 @@ stellar contract invoke --network testnet --source alice --id CONTRACT_ID --buil
 strayauth replay --rpc-url https://soroban-testnet.stellar.org < tx.txt
 ```
 
+On Windows, use `--tx-file tx.txt` instead of `< tx.txt`. It works in every shell. In Windows PowerShell
+5.1, write the file with `| Out-File -Encoding utf8 tx.txt`, because `>` saves it as UTF-16 there.
+
 The program reads the ledger entries the call needs, runs the call on your machine, and replays its
 stray parts there. It does not ask for a key and it cannot submit anything. The transaction needs no
 authorization entries and no signature, because the program records what would be needed.

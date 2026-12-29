@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
+### Added
+
+- `strayauth entries` and `strayauth replay` read the transaction from a file with `--tx-file`, which works the
+  same in every shell ([#10](https://github.com/standing-order-labs/strayauth/issues/10)).
+
 ### Changed
 
 - When the code of an invariant or a watched number panics after a replay, that entry is shown as not checked,
