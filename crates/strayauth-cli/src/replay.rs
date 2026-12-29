@@ -182,24 +182,28 @@ pub fn text(tx: &ContractTx, report: &Report) -> String {
     out
 }
 
+/// Declared here and not in `tests`, because the path would start in a folder that does not exist.
+#[cfg(test)]
+#[path = "../tests/support/ledger.rs"]
+mod ledger;
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        ledger::{answer, saved, VAULT},
+        *,
+    };
     use crate::tx::{
         decode,
         tests::{envelope, invoke},
     };
-    use serde_json::{json, Value};
+    use serde_json::Value;
     use soroban_sdk::{
         testutils::Address as _,
-        token::StellarAssetClient,
-        xdr::{Limits, ReadXdr, WriteXdr},
-        IntoVal,
+        xdr::{Limits, ReadXdr},
     };
     use std::cell::Cell;
     use strayauth::{Call, Kind, LedgerSnapshot, Verdict};
-
-    const VAULT: &[u8] = include_bytes!("../tests/fixtures/vault_loose.wasm");
 
     /// What happens on the network after an answer about these keys.
     type Event = Box<dyn Fn(&[LedgerKey], &mut LedgerSnapshot)>;
@@ -217,45 +221,25 @@ mod tests {
     impl Transport for Server {
         fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
             let mut ledger = self.ledger.borrow_mut();
-            match method {
-                "getLatestLedger" => {
-                    self.runs.set(self.runs.get() + 1);
-                    Ok(json!({
-                        "protocolVersion": ledger.protocol_version,
-                        "sequence": ledger.sequence_number,
-                        "closeTime": "0"
-                    }))
-                }
-                "getNetwork" => Ok(json!({ "passphrase": "a test network" })),
-                "getLedgerEntries" => {
-                    self.lookups.set(self.lookups.get() + 1);
-                    if self.lookups.get() > self.fail_after {
-                        return Err(RpcError("server went away".to_string()));
-                    }
-                    let texts = params["keys"].as_array().unwrap().iter();
-                    let read = |text: &Value| {
-                        LedgerKey::from_xdr_base64(text.as_str().unwrap(), Limits::none()).unwrap()
-                    };
-                    let keys: Vec<LedgerKey> = texts.map(read).collect();
-                    let wanted = ledger
-                        .ledger_entries
-                        .iter()
-                        .filter(|(k, _)| keys.contains(k));
-                    let entries: Vec<Value> = wanted
-                        .map(|(key, (entry, live))| {
-                            json!({
-                                "key": key.to_xdr_base64(Limits::none()).unwrap(),
-                                "xdr": entry.data.to_xdr_base64(Limits::none()).unwrap(),
-                                "lastModifiedLedgerSeq": entry.last_modified_ledger_seq,
-                                "liveUntilLedgerSeq": live
-                            })
-                        })
-                        .collect();
-                    (self.event)(&keys, &mut ledger);
-                    Ok(json!({ "entries": entries }))
-                }
-                other => panic!("unexpected method {other}"),
+            if method == "getLatestLedger" {
+                self.runs.set(self.runs.get() + 1);
             }
+            if method != "getLedgerEntries" {
+                return Ok(answer(&ledger, method, &params));
+            }
+            self.lookups.set(self.lookups.get() + 1);
+            if self.lookups.get() > self.fail_after {
+                return Err(RpcError("server went away".to_string()));
+            }
+            let entries = answer(&ledger, method, &params);
+            let texts = params["keys"].as_array().unwrap().iter();
+            let keys: Vec<LedgerKey> = texts
+                .map(|text| {
+                    LedgerKey::from_xdr_base64(text.as_str().unwrap(), Limits::none()).unwrap()
+                })
+                .collect();
+            (self.event)(&keys, &mut ledger);
+            Ok(entries)
         }
     }
 
@@ -264,20 +248,12 @@ mod tests {
     }
 
     fn server_for(fail_after: u32, user: fn(&Env) -> Address) -> (Server, ContractTx) {
-        let env = Env::default();
-        env.mock_all_auths();
-        let user = user(&env);
-        let token = env
-            .register_stellar_asset_contract_v2(Address::generate(&env))
-            .address();
-        StellarAssetClient::new(&env, &token).mint(&user, &1_000);
-        let vault = env.register(VAULT, (token,));
-        let call = Call::new(&env, &vault, "deposit", (&user, 100_i128).into_val(&env)).unwrap();
-        let tx = decode(&envelope(1, None, invoke(call.as_xdr().clone(), vec![]))).unwrap();
-        let ledger = env.to_ledger_snapshot();
+        let saved = saved(user);
+        let call = saved.deposit.as_xdr().clone();
+        let tx = decode(&envelope(1, None, invoke(call, vec![]))).unwrap();
         (
             Server {
-                ledger: RefCell::new(ledger),
+                ledger: RefCell::new(saved.ledger),
                 lookups: Rc::default(),
                 runs: Rc::default(),
                 fail_after,
