@@ -14,6 +14,7 @@ Classifies the authorization entries attached to a transaction. Works offline.
 
 | Option | Meaning |
 | --- | --- |
+| `--tx-file <PATH>` | A UTF-8 file that holds the transaction. Cannot be combined with `--tx`. |
 | `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
 
 Entries with source-account credentials are reported as covered by the transaction signature. All
@@ -26,8 +27,9 @@ Runs the call locally on a copy of a network's state and replays its stray parts
 | Option | Meaning |
 | --- | --- |
 | `--rpc-url <URL>` | A Stellar RPC server. Also read from `STELLAR_RPC_URL`. Required. |
+| `--tx-file <PATH>` | A UTF-8 file that holds the transaction. Cannot be combined with `--tx`. |
 | `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
-| `--later <LEDGERS>` | Submit detached parts this many ledgers from now. Default 0. |
+| `--later <LEDGERS>` | Submit detached parts this many ledgers from now. Default 0. A delay that ends too close to the highest ledger number is an error. |
 | `--allow <FUNCTION>` | Accept detached parts that start at this function. Can be repeated. |
 | `--assume-signed <CONTRACT>` | Take the approval of this smart wallet for granted. Can be repeated. |
 
@@ -52,4 +54,4 @@ too. Contract uploads, contract creations and classic operations are refused wit
 | --- | --- |
 | 0 | Checked, and nothing was found. |
 | 1 | Something can be submitted without the call. |
-| 2 | The check could not be done: bad input, network trouble, a failing call, or a skipped entry. |
+| 2 | The check could not be done: bad input, network trouble, a failing call, a ledger that kept changing, or a skipped entry. |

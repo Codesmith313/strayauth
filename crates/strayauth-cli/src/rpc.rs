@@ -78,10 +78,11 @@ impl Transport for Http {
         let mut response = self
             .send(&body)
             .map_err(|error| RpcError(format!("{method} failed: {}", describe(&error))))?;
-        let answer: Value = response
-            .body_mut()
-            .read_json()
-            .map_err(|_| RpcError(format!("{method} did not return JSON")))?;
+        let answer: Value = response.body_mut().read_json().map_err(|_| {
+            RpcError(format!(
+                "{method} did not return JSON; the address does not look like a Stellar RPC server (Horizon is a different service)"
+            ))
+        })?;
         result(method, answer)
     }
 }
@@ -98,6 +99,11 @@ fn describe(error: &ureq::Error) -> String {
 fn result(method: &str, mut answer: Value) -> Result<Value, RpcError> {
     if let Some(message) = answer["error"]["message"].as_str() {
         return Err(RpcError(format!("{method} failed: {message}")));
+    }
+    if answer["result"].is_null() && answer.get("jsonrpc").is_none() {
+        return Err(RpcError(format!(
+            "{method} did not return JSON-RPC; the address does not look like a Stellar RPC server (Horizon is a different service)"
+        )));
     }
     match answer["result"].take() {
         Value::Null => Err(unexpected(method, "result")),
@@ -137,22 +143,51 @@ fn integer(value: &Value) -> Option<u64> {
 /// An entry and the last ledger it stays live, when it has one.
 pub type Found = Option<(LedgerEntry, Option<u32>)>;
 
+const ENTRIES: &str = "getLedgerEntries";
+
+/// How many entries a server gives in one answer.
+const MOST_KEYS: usize = 200;
+
 /// Read one ledger entry. `None` means it does not exist.
 pub fn ledger_entry(rpc: &dyn Transport, key: &LedgerKey) -> Result<Found, RpcError> {
-    const METHOD: &str = "getLedgerEntries";
-    let encoded = key
-        .to_xdr_base64(Limits::none())
-        .map_err(|_| RpcError("a ledger key could not be encoded".to_string()))?;
-    let answer = rpc.request(METHOD, json!({ "keys": [encoded] }))?;
-    let entries = match &answer["entries"] {
-        Value::Null => return Ok(None),
+    let answer = rpc.request(ENTRIES, json!({ "keys": [encode(key)?] }))?;
+    listed(&answer)?.first().map(decode).transpose()
+}
+
+/// Read many ledger entries, in the order of the keys.
+pub fn ledger_entries(rpc: &dyn Transport, keys: &[LedgerKey]) -> Result<Vec<Found>, RpcError> {
+    let mut all = Vec::with_capacity(keys.len());
+    for keys in keys.chunks(MOST_KEYS) {
+        let keys = keys.iter().map(encode).collect::<Result<Vec<_>, _>>()?;
+        let answer = rpc.request(ENTRIES, json!({ "keys": keys }))?;
+        let mut found: Vec<Found> = vec![None; keys.len()];
+        // The server leaves out entries that do not exist and may change the order.
+        for entry in listed(&answer)? {
+            let position = keys.iter().position(|key| entry["key"] == key.as_str());
+            let position = position.ok_or_else(|| unexpected(ENTRIES, "key"))?;
+            found[position] = Some(decode(entry)?);
+        }
+        all.append(&mut found);
+    }
+    Ok(all)
+}
+
+fn encode(key: &LedgerKey) -> Result<String, RpcError> {
+    key.to_xdr_base64(Limits::none())
+        .map_err(|_| RpcError("a ledger key could not be encoded".to_string()))
+}
+
+fn listed(answer: &Value) -> Result<&[Value], RpcError> {
+    match &answer["entries"] {
+        Value::Null => Ok(&[]),
         list => list
             .as_array()
-            .ok_or_else(|| unexpected(METHOD, "entries"))?,
-    };
-    let Some(entry) = entries.first() else {
-        return Ok(None);
-    };
+            .map(Vec::as_slice)
+            .ok_or_else(|| unexpected(ENTRIES, "entries")),
+    }
+}
+
+fn decode(entry: &Value) -> Result<(LedgerEntry, Option<u32>), RpcError> {
     let data = entry["xdr"]
         .as_str()
         .and_then(|xdr| {
@@ -165,16 +200,16 @@ pub fn ledger_entry(rpc: &dyn Transport, key: &LedgerKey) -> Result<Found, RpcEr
             )
             .ok()
         })
-        .ok_or_else(|| unexpected(METHOD, "xdr"))?;
+        .ok_or_else(|| unexpected(ENTRIES, "xdr"))?;
     let as_ledger = |value: &Value| integer(value).and_then(|n| u32::try_from(n).ok());
-    Ok(Some((
+    Ok((
         LedgerEntry {
             last_modified_ledger_seq: as_ledger(&entry["lastModifiedLedgerSeq"]).unwrap_or(0),
             data,
             ext: LedgerEntryExt::V0,
         },
         as_ledger(&entry["liveUntilLedgerSeq"]).filter(|ledger| *ledger > 0),
-    )))
+    ))
 }
 
 #[cfg(test)]
@@ -275,6 +310,56 @@ pub(crate) mod tests {
         assert!(ledger_entry(&rpc, &code_key()).is_err());
     }
 
+    /// Has only the entries with an even number, and gives them in reverse order.
+    struct Even(RefCell<Vec<usize>>);
+
+    fn numbered(number: u32) -> LedgerKey {
+        let mut hash = [0; 32];
+        hash[..4].copy_from_slice(&number.to_be_bytes());
+        LedgerKey::ContractCode(LedgerKeyContractCode { hash: Hash(hash) })
+    }
+
+    impl Transport for Even {
+        fn request(&self, _method: &str, params: Value) -> Result<Value, RpcError> {
+            let keys = params["keys"].as_array().unwrap();
+            self.0.borrow_mut().push(keys.len());
+            let known = (0..500).step_by(2).filter_map(|number| {
+                let key = encode(&numbered(number)).unwrap();
+                let mut entry = code_answer()["entries"][0].take();
+                entry["key"] = json!(key);
+                entry["lastModifiedLedgerSeq"] = json!(number);
+                keys.contains(&json!(key)).then_some(entry)
+            });
+            let mut entries: Vec<_> = known.collect();
+            entries.reverse();
+            Ok(json!({ "entries": entries }))
+        }
+    }
+
+    #[test]
+    fn many_entries_come_back_in_the_order_of_their_keys() {
+        let rpc = Even(RefCell::default());
+        let keys: Vec<_> = (0..250).map(numbered).collect();
+        let found = ledger_entries(&rpc, &keys).unwrap();
+        assert_eq!(*rpc.0.borrow(), [200, 50]);
+        assert_eq!(found.len(), 250);
+        for (number, found) in (0..).zip(&found) {
+            let modified = found
+                .as_ref()
+                .map(|(entry, _)| entry.last_modified_ledger_seq);
+            assert_eq!(modified, (number % 2 == 0).then_some(number));
+        }
+        assert_eq!(ledger_entries(&rpc, &[]), Ok(vec![]));
+        assert_eq!(rpc.0.borrow().len(), 2, "nothing to ask for");
+    }
+
+    #[test]
+    fn an_entry_without_its_key_is_not_taken_for_a_missing_one() {
+        let rpc = canned(&[("getLedgerEntries", code_answer())]);
+        let error = ledger_entries(&rpc, &[code_key()]).unwrap_err();
+        assert!(error.0.contains("`key`"), "{error}");
+    }
+
     #[test]
     fn server_errors_keep_their_message() {
         let answer = json!({ "error": { "code": -1, "message": "slow down" } });
@@ -344,5 +429,37 @@ pub(crate) mod tests {
         let rpc = Http::new("http://127.0.0.1:9/secret-api-key");
         let error = rpc.request("getNetwork", Value::Null).unwrap_err();
         assert!(!error.to_string().contains("secret-api-key"), "{error}");
+    }
+
+    #[test]
+    fn non_json_rpc_response_explains_wrong_server_and_hides_url() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut part = [0_u8; 256];
+            while !request.ends_with(b"}") {
+                let read = stream.read(&mut part).unwrap();
+                assert!(read > 0, "the client hung up");
+                request.extend_from_slice(&part[..read]);
+            }
+            let body = r#"{"horizon_version":"2.0.0"}"#;
+            let length = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                 Content-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            )
+            .unwrap();
+        });
+        let rpc = Http::new(&format!("http://{address}/secret-api-key"));
+        let error = rpc.request("getNetwork", Value::Null).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("Stellar RPC server"), "{message}");
+        assert!(message.contains("Horizon"), "{message}");
+        assert!(!message.contains("secret-api-key"), "{message}");
+        server.join().unwrap();
     }
 }

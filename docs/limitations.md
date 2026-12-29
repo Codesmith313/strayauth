@@ -26,8 +26,11 @@ replaced by one that approves everything, so the wallet's own rules are not test
 **Order.** Stray entries are tried alone, and then after the stray entries recorded before them.
 Other orders and other subsets are not tried.
 
-**Live state over RPC.** Entries are read one by one. If a new ledger closes in between, the local
-copy mixes two ledgers. Run the check again if a result looks odd.
+**Live state over RPC.** Entries are read one by one, and the network can change them in between. After a
+replay the tool reads all of them again. If one has changed, it throws the result away and starts over, three
+runs in total. After that it ends with exit code 2 and says that the ledger kept changing. A contract that
+changes in almost every ledger may need several tries, or cannot be checked this way. A new ledger that
+changes none of these entries does not matter.
 
 **Test host and network.** Replays use the SDK's test host. Four contracts, all written for this
 repository, have been compared with testnet, on 2026-12-24. See the [testnet record](deployments/testnet.md).

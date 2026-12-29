@@ -49,4 +49,4 @@ pub use probe::{Probe, ProbeError};
 pub use report::{Finding, Report, Skip, Verdict, Watched};
 /// Ledger entries and settings, as written by `stellar snapshot create`.
 pub use soroban_ledger_snapshot::LedgerSnapshot;
-pub use state::{Difference, Kind};
+pub use state::{Difference, Kind, Numbers};

@@ -16,12 +16,12 @@ pub enum Verdict {
     Detached,
     /// The inner call went through alone and broke the named invariants.
     Broken(std::vec::Vec<String>),
-    /// This version cannot replay the entry.
+    /// The entry could not be replayed, or what the replay did could not be read.
     Skipped(Skip),
 }
 
-/// Why an entry was not replayed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why an entry has no result.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Skip {
     /// The entry authorizes a contract creation.
     Creation,
@@ -29,6 +29,9 @@ pub enum Skip {
     Authorizer(Unsupported),
     /// The inner call used more instructions or memory than a probe allows.
     Exhausted,
+    /// The inner call went through, and then the code of this invariant or watched number panicked.
+    /// Nobody knows what the replay did to it.
+    Panicked(String),
 }
 
 impl std::fmt::Display for Skip {
@@ -37,6 +40,10 @@ impl std::fmt::Display for Skip {
             Self::Creation => f.write_str("the entry authorizes a contract creation"),
             Self::Authorizer(why) => why.fmt(f),
             Self::Exhausted => f.write_str("the inner call ran out of its budget"),
+            Self::Panicked(name) => write!(
+                f,
+                "the code of the invariant or watched number `{name}` panicked after the replay"
+            ),
         }
     }
 }
@@ -98,7 +105,7 @@ impl Report {
             .filter(|f| matches!(f.verdict, Verdict::Broken(_)))
     }
 
-    /// Findings this version could not replay.
+    /// Findings that were not checked.
     pub fn skipped(&self) -> impl Iterator<Item = &Finding> {
         self.findings
             .iter()
@@ -221,6 +228,9 @@ impl std::fmt::Display for Finding {
         }
         for difference in &self.differences {
             writeln!(f, "             {difference}")?;
+            if let Some(numbers) = &difference.numbers {
+                writeln!(f, "               {numbers}")?;
+            }
         }
         if self.call_still_works == Some(false) {
             writeln!(
