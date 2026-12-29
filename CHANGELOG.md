@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Changed
 
 - `strayauth` RPC errors now explain when a server does not return JSON or JSON-RPC (for example, a Horizon URL instead of a Stellar RPC server) without printing the URL ([#41](https://github.com/standing-order-labs/strayauth/issues/41)).
+- `ProbeError` has a new case, `DelayTooLong`. Code that matches every case has to add it.
+
+### Fixed
+
+- A delay that is too long for the host ends in an error that names it, for `Probe::later` and for
+  `strayauth replay --later`. Before, the SDK panicked in the middle of the replay
+  ([#40](https://github.com/standing-order-labs/strayauth/issues/40)).
 
 ## 0.1.1 - 2026-12-24
 

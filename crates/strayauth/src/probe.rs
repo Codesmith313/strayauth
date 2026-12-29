@@ -46,6 +46,9 @@ pub enum ProbeError {
     /// The closures did not build the same ledger or the same call in every run, so a replay would
     /// be compared with something else. Says what differed.
     NotRepeatable(String),
+    /// The delay given to [`Probe::later`], in ledgers, ends too close to the highest ledger number.
+    /// The host needs room after it for the longest lifetime of a ledger entry.
+    DelayTooLong(u32),
     /// The call needs a signature this library cannot make.
     Unsupported(ScAddress, Unsupported),
 }
@@ -69,6 +72,11 @@ impl std::fmt::Display for ProbeError {
                     "the scenario is not repeatable, a later run differs in {what}"
                 )
             }
+            Self::DelayTooLong(ledgers) => write!(
+                f,
+                "a delay of {ledgers} ledgers is too long, it ends too close to the highest ledger \
+                 number"
+            ),
             Self::Unsupported(address, why) => {
                 write!(f, "cannot sign for {}: {why}", short(address))
             }
@@ -221,6 +229,8 @@ impl<'a, S> Probe<'a, S> {
     ///
     /// Whoever holds an entry chooses when to use it, up to its expiration ledger. Prices,
     /// deadlines and balances may have moved by then. Time advances five seconds a ledger.
+    ///
+    /// A delay that the host cannot work with ends in [`ProbeError::DelayTooLong`].
     pub fn later(mut self, ledgers: u32) -> Self {
         self.delay = ledgers;
         self
@@ -246,6 +256,7 @@ impl<'a, S> Probe<'a, S> {
     /// Record the call, then submit every stray entry without it and report what happened.
     pub fn run(&self) -> Result<Report, ProbeError> {
         let base = self.baseline()?;
+        self.check_delay(&base.start.info)?;
         let findings = (0..base.entries.len())
             .map(|p| self.examine(&base, p))
             .collect::<Result<_, _>>()?;
@@ -253,6 +264,25 @@ impl<'a, S> Probe<'a, S> {
             call: base.call,
             findings,
         })
+    }
+
+    /// The host panics when the longest lifetime does not fit between the ledger and the highest
+    /// number. This looks at the delay even when there is nothing to replay, so that whether a delay
+    /// is accepted does not depend on what the call signs.
+    fn check_delay(&self, start: &LedgerInfo) -> Result<(), ProbeError> {
+        let mut later = start.clone();
+        let fits = start
+            .sequence_number
+            .checked_add(self.delay)
+            .and_then(|number| {
+                later.sequence_number = number;
+                later.max_live_until_ledger_checked()
+            });
+        match fits {
+            // Without a delay, the ordinary call has shown that this ledger works.
+            None if self.delay > 0 => Err(ProbeError::DelayTooLong(self.delay)),
+            _ => Ok(()),
+        }
     }
 
     fn examine(&self, base: &Baseline, position: usize) -> Result<Finding, ProbeError> {
