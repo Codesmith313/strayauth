@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- `strayauth replay` prints a warning on standard error for each name in `--allow` that matched no detached
+  part, such as one with a typing mistake. The report and the exit code do not change
+  ([#35](https://github.com/standing-order-labs/strayauth/issues/35)).
 - Reports show what a ledger entry holds before the call, after the whole call and after the replay, when these
   values are whole numbers. JSON has them as `before`, `intended` and `detached`, and the library as
   `Difference::numbers` ([#24](https://github.com/standing-order-labs/strayauth/issues/24)).
