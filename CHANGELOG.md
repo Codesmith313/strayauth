@@ -5,7 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
-Nothing yet.
+### Internal
+
+- Tests run the built `strayauth replay` against a server on the same machine and check that it exits with 0, 1
+  and 2 ([#51](https://github.com/standing-order-labs/strayauth/issues/51)).
 
 ## 0.1.1 - 2026-12-24
 
