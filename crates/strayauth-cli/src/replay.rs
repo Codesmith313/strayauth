@@ -253,7 +253,13 @@ mod tests {
         assert_eq!(json["version"], 1);
         assert_eq!(json["findings"][0]["verdict"], "detached");
         assert_eq!(json["findings"][0]["root"]["function"], "transfer");
-        assert_eq!(json["findings"][0]["differences"][0]["kind"], "missing");
+        let difference = &json["findings"][0]["differences"][0];
+        assert_eq!(difference["kind"], "missing");
+        assert_eq!(difference["before"], serde_json::Value::Null);
+        assert_eq!(difference["intended"], "100");
+        assert_eq!(difference["detached"], serde_json::Value::Null);
+        assert!(text(&tx, &report)
+            .contains("\n               none before, 100 as intended, none after the replay\n"));
         assert_eq!(json["findings"][0]["callStillWorks"], false);
     }
 

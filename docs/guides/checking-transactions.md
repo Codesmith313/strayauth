@@ -30,8 +30,12 @@ Without invariants it can say `DETACHED` but never `BROKEN`. Read the lines that
 call CB4I…JYMK.deposit
   DETACHED GDDL…7R6I signs CDLZ…CYSC.transfer; anyone holding it can submit it alone
              never written: CB4I…JYMK Shares(GDDL…7R6I)
+               none before, 100 as intended, none after the replay
              the call the user signed for no longer works
 ```
+
+The line below shows what the entry holds before the call, after the whole call and after the replay. It
+appears when these values are whole numbers. `none` means that the entry does not exist at that moment.
 
 ## Look at attached entries
 

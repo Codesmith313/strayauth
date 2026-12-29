@@ -2,7 +2,7 @@
 
 use crate::probe::short;
 use soroban_sdk::{
-    xdr::{LedgerEntryData, LedgerKey, ScAddress, ScVal},
+    xdr::{ContractDataDurability, LedgerEntryData, LedgerKey, ScAddress, ScVal},
     Env,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,23 +25,78 @@ pub struct Difference {
     pub key: LedgerKey,
     /// How it differs.
     pub kind: Kind,
+    /// Its values, when each of them is a whole number or missing.
+    pub numbers: Option<Numbers>,
 }
 
-/// The value written to each entry, or `None` when it was deleted.
-pub(crate) type Writes = BTreeMap<LedgerKey, Option<LedgerEntryData>>;
+/// The whole numbers a ledger entry holds at three moments, in decimal. `None` means that the entry
+/// does not exist then, which is not the same as 0.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Numbers {
+    /// Before the call.
+    pub before: Option<String>,
+    /// After the whole call.
+    pub intended: Option<String>,
+    /// After the replay.
+    pub detached: Option<String>,
+}
+
+impl std::fmt::Display for Numbers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let show = |number: &Option<String>| number.clone().unwrap_or_else(|| "none".to_string());
+        write!(
+            f,
+            "{} before, {} as intended, {} after the replay",
+            show(&self.before),
+            show(&self.intended),
+            show(&self.detached)
+        )
+    }
+}
+
+/// What an entry holds, or `None` when it does not exist.
+type Held = Option<LedgerEntryData>;
+
+/// What was written to one entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Write {
+    old: Held,
+    /// `None` when the entry was deleted.
+    new: Held,
+}
+
+/// Every entry that was written.
+pub(crate) type Writes = BTreeMap<LedgerKey, Write>;
 /// Every entry the host has seen, or `None` where it found or left nothing.
 pub(crate) type State = BTreeMap<LedgerKey, Option<LedgerEntryData>>;
 
 pub(crate) fn read(env: &Env) -> State {
+    let now = env.ledger().sequence();
     let saved = env.to_ledger_snapshot().ledger_entries.into_iter();
     let mut state: State = saved
-        .map(|(key, (entry, _))| (*key, Some(entry.data)))
+        .map(|(key, (entry, until))| {
+            let held = (!has_expired(&key, until, now)).then_some(entry.data);
+            (*key, held)
+        })
         .collect();
     for (key, found) in env.host().get_stored_entries().unwrap_or_default() {
-        state.insert((*key).clone(), found.map(|(entry, _)| entry.data.clone()));
+        let held = found
+            .filter(|(_, until)| !has_expired(&key, *until, now))
+            .map(|(entry, _)| entry.data.clone());
+        state.insert((*key).clone(), held);
     }
     state.retain(|key, _| !is_nonce(key));
     state
+}
+
+/// Whether the entry is gone because its lifetime ended. That happens to temporary entries only. The
+/// host still stores the old value, but no contract can read it. Other entries can be restored.
+pub(crate) fn has_expired(key: &LedgerKey, live_until: Option<u32>, now: u32) -> bool {
+    is_temporary(key) && live_until.is_some_and(|until| until < now)
+}
+
+fn is_temporary(key: &LedgerKey) -> bool {
+    matches!(key, LedgerKey::ContractData(data) if data.durability == ContractDataDurability::Temporary)
 }
 
 /// The first entry that is not the same in both states.
@@ -68,30 +123,71 @@ pub(crate) fn writes(
 ) -> Writes {
     after
         .iter()
-        .filter(|(key, value)| match before.get(key) {
-            Some(old) => old != *value,
-            None => original(key) != **value,
+        .filter_map(|(key, new)| {
+            let old = match before.get(key) {
+                Some(old) => old.clone(),
+                None => original(key),
+            };
+            let new = new.clone();
+            (old != new).then(|| (key.clone(), Write { old, new }))
         })
-        .map(|(key, value)| (key.clone(), value.clone()))
         .collect()
 }
 
-pub(crate) fn differences(whole: &Writes, part: &Writes) -> std::vec::Vec<Difference> {
+/// `delayed` says that the part was submitted in a later ledger than the whole call.
+pub(crate) fn differences(
+    whole: &Writes,
+    part: &Writes,
+    delayed: bool,
+) -> std::vec::Vec<Difference> {
     let keys: BTreeSet<&LedgerKey> = whole.keys().chain(part.keys()).collect();
     keys.into_iter()
         .filter_map(|key| {
-            let kind = match (whole.get(key), part.get(key)) {
-                (Some(a), Some(b)) if a == b => return None,
-                (Some(_), Some(_)) => Kind::Changed,
-                (Some(_), None) => Kind::Missing,
-                (None, _) => Kind::Extra,
+            // An entry that one of the two did not write still holds its old value there.
+            let (kind, [before, intended, detached]) = match (whole.get(key), part.get(key)) {
+                (Some(a), Some(b)) if a.new == b.new => return None,
+                (Some(a), Some(b)) => (Kind::Changed, [&a.old, &a.new, &b.new]),
+                (Some(a), None) => (Kind::Missing, [&a.old, &a.new, &a.old]),
+                (None, Some(b)) => (Kind::Extra, [&b.old, &b.old, &b.new]),
+                (None, None) => return None,
             };
+            // Unless it is temporary and expired during the delay.
+            let known = kind == Kind::Changed || !delayed || !is_temporary(key);
             Some(Difference {
                 key: key.clone(),
                 kind,
+                numbers: known.then(|| numbers(before, intended, detached)).flatten(),
             })
         })
         .collect()
+}
+
+/// The three values, unless one of them is something else than a whole number.
+fn numbers(before: &Held, intended: &Held, detached: &Held) -> Option<Numbers> {
+    let read = |held: &Held| match held {
+        None => Some(None),
+        Some(LedgerEntryData::ContractData(data)) => whole_number(&data.val).map(Some),
+        Some(_) => None,
+    };
+    Some(Numbers {
+        before: read(before)?,
+        intended: read(intended)?,
+        detached: read(detached)?,
+    })
+}
+
+fn whole_number(value: &ScVal) -> Option<String> {
+    Some(match value {
+        ScVal::U32(n) => n.to_string(),
+        ScVal::I32(n) => n.to_string(),
+        ScVal::U64(n) => n.to_string(),
+        ScVal::I64(n) => n.to_string(),
+        ScVal::U128(n) => n.to_string(),
+        ScVal::I128(n) => n.to_string(),
+        ScVal::U256(n) => n.to_string(),
+        ScVal::I256(n) => n.to_string(),
+        _ => return None,
+    })
 }
 
 impl Difference {
@@ -171,8 +267,8 @@ fn value(v: &ScVal) -> String {
 mod tests {
     use super::*;
     use soroban_sdk::xdr::{
-        ContractDataDurability, ContractDataEntry, ContractId, ExtensionPoint, Hash,
-        LedgerKeyContractData, ScSymbol,
+        ContractDataEntry, ContractId, ExtensionPoint, Hash, Int128Parts, Int256Parts,
+        LedgerKeyContractData, ScSymbol, UInt128Parts, UInt256Parts,
     };
 
     fn symbol(name: &str) -> ScVal {
@@ -213,7 +309,7 @@ mod tests {
         after.insert(key(symbol("c")), None);
         let found = writes(&state(&[("a", 1), ("b", 1), ("c", 1)]), &after, nothing);
         assert_eq!(found.len(), 2);
-        assert_eq!(found[&key(symbol("c"))], None, "a deletion is a write");
+        assert_eq!(found[&key(symbol("c"))].new, None, "a deletion is a write");
     }
 
     #[test]
@@ -244,7 +340,7 @@ mod tests {
             &state(&[("same", 1), ("changed", 2), ("extra", 1)]),
             nothing,
         );
-        let kinds: BTreeMap<String, Kind> = differences(&whole, &part)
+        let kinds: BTreeMap<String, Kind> = differences(&whole, &part, false)
             .into_iter()
             .map(|d| (describe(&d.key), d.kind))
             .collect();
@@ -253,6 +349,54 @@ mod tests {
         assert_eq!(of("changed"), Kind::Changed);
         assert_eq!(of("missing"), Kind::Missing);
         assert_eq!(of("extra"), Kind::Extra);
+    }
+
+    #[test]
+    fn whole_numbers_of_every_size_are_read() {
+        let max = u64::MAX;
+        for (value, expected) in [
+            (ScVal::U32(u32::MAX), "4294967295"),
+            (ScVal::I32(i32::MIN), "-2147483648"),
+            (ScVal::U64(max), "18446744073709551615"),
+            (ScVal::I64(i64::MIN), "-9223372036854775808"),
+            (
+                ScVal::U128(UInt128Parts { hi: max, lo: max }),
+                "340282366920938463463374607431768211455",
+            ),
+            (ScVal::I128(Int128Parts { hi: -1, lo: max }), "-1"),
+            (
+                ScVal::I128(Int128Parts { hi: 1, lo: 0 }),
+                "18446744073709551616",
+            ),
+            (
+                ScVal::U256(UInt256Parts {
+                    hi_hi: max,
+                    hi_lo: max,
+                    lo_hi: max,
+                    lo_lo: max,
+                }),
+                "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+            ),
+            (
+                ScVal::I256(Int256Parts {
+                    hi_hi: i64::MIN,
+                    hi_lo: 0,
+                    lo_hi: 0,
+                    lo_lo: 0,
+                }),
+                "-57896044618658097711785492504343953926634992332820282019728792003956564819968",
+            ),
+        ] {
+            assert_eq!(whole_number(&value).as_deref(), Some(expected));
+        }
+        for other in [
+            ScVal::Bool(true),
+            ScVal::Map(None),
+            symbol("a"),
+            ScVal::Void,
+        ] {
+            assert_eq!(whole_number(&other), None, "{other:?}");
+        }
     }
 
     #[test]

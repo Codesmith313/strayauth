@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- Reports show what a ledger entry holds before the call, after the whole call and after the replay, when these
+  values are whole numbers. JSON has them as `before`, `intended` and `detached`, and the library as
+  `Difference::numbers` ([#24](https://github.com/standing-order-labs/strayauth/issues/24)).
 - `strayauth entries` and `strayauth replay` read the transaction from a file with `--tx-file`, which works the
   same in every shell ([#10](https://github.com/standing-order-labs/strayauth/issues/10)).
 
@@ -23,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A temporary entry whose lifetime has ended counts as missing. Before, its old value was compared, although no
+  contract can read it any more.
 - A delay that is too long for the host ends in an error that names it, for `Probe::later` and for
   `strayauth replay --later`. Before, the SDK panicked in the middle of the replay
   ([#40](https://github.com/standing-order-labs/strayauth/issues/40)).

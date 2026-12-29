@@ -228,6 +228,9 @@ impl std::fmt::Display for Finding {
         }
         for difference in &self.differences {
             writeln!(f, "             {difference}")?;
+            if let Some(numbers) = &difference.numbers {
+                writeln!(f, "               {numbers}")?;
+            }
         }
         if self.call_still_works == Some(false) {
             writeln!(

@@ -78,6 +78,7 @@ call CAAA…ITA4.deposit
              user tokens: 1000 before, 900 as intended, 900 after the replay
              user shares: 0 before, 100 as intended, 0 after the replay
              never written: CAAA…ITA4 Shares(CAAA…D2KM)
+               none before, 100 as intended, none after the replay
              the call the user signed for no longer works
 ```
 
