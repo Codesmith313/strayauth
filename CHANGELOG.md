@@ -5,7 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
-Nothing yet.
+### Changed
+
+- `strayauth replay` reads every ledger entry that it used once more at the end. If one has changed, it starts
+  again, three runs in total, and then ends with exit code 2. Before, a result could mix two states of the
+  ledger ([#22](https://github.com/standing-order-labs/strayauth/issues/22)).
 
 ## 0.1.1 - 2026-12-24
 
