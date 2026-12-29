@@ -12,6 +12,7 @@ Each record says what was decided, what follows from it, and what was turned dow
 8. [The program cannot submit](0008-the-program-cannot-submit.md)
 9. [Try refused entries again, in order](0009-retry-refused-entries-in-order.md)
 10. [A panic is not a broken invariant](0010-a-panic-is-not-a-broken-invariant.md)
+11. [Look at every entry again after a replay](0011-check-for-changes-after-a-replay.md)
 
 To propose a new one, copy the headings of any record, take the next number, and open a pull request.
 A record is not edited after it is accepted. A later record replaces it and links back.

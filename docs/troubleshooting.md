@@ -41,6 +41,9 @@ same version. This release needs 30.1.0.
 **`RPC: getLedgerEntries failed: HTTP status 429`.** The server limits requests, and was still busy
 after four attempts. Wait, or use another server.
 
+**`the ledger kept changing while it was read`.** In all three runs, somebody changed an entry that the call
+uses. A result would have mixed two states of the ledger, so there is none. Try again, perhaps at a quieter time.
+
 **`the network runs protocol 31, and this version of strayauth knows the rules up to protocol 30`.** The
 network was upgraded, and its rules may have changed. Update strayauth. If there is no newer version,
 say so in [Q&A](https://github.com/standing-order-labs/strayauth/discussions/new?category=q-a).

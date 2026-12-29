@@ -15,6 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- `strayauth replay` reads every ledger entry that it used once more at the end. If one has changed, it starts
+  again, three runs in total, and then ends with exit code 2. Before, a result could mix two states of the
+  ledger ([#22](https://github.com/standing-order-labs/strayauth/issues/22)).
 - When the code of an invariant or a watched number panics after a replay, that entry is shown as not checked,
   with the name, and the other entries still get their results. When it panics before any replay, the probe
   ends in the new error `ProbeError::Panicked` with the name. Before, the panic ended the whole probe

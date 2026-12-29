@@ -49,4 +49,4 @@ too. Contract uploads, contract creations and classic operations are refused wit
 | --- | --- |
 | 0 | Checked, and nothing was found. |
 | 1 | Something can be submitted without the call. |
-| 2 | The check could not be done: bad input, network trouble, a failing call, or a skipped entry. |
+| 2 | The check could not be done: bad input, network trouble, a failing call, a ledger that kept changing, or a skipped entry. |
