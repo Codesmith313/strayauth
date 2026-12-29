@@ -9,13 +9,15 @@ mod replay;
 mod rpc;
 mod tx;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args as Options, Parser, Subcommand, ValueEnum};
 use soroban_sdk::xdr::ScAddress;
 use std::{
     io::{IsTerminal, Read},
+    path::{Path, PathBuf},
     process::ExitCode,
     str::FromStr,
 };
+use strayauth::Report;
 
 #[derive(Parser)]
 #[command(name = "strayauth", version, about, long_about = None)]
@@ -35,13 +37,23 @@ enum Format {
     Markdown,
 }
 
+/// Where the transaction comes from. Both commands take the same options.
+#[derive(Options)]
+struct Source {
+    /// The transaction as base64 XDR. Reads standard input when left out.
+    #[arg(long, conflicts_with = "tx_file")]
+    tx: Option<String>,
+    /// A UTF-8 file that holds the transaction as base64 XDR.
+    #[arg(long, value_name = "PATH")]
+    tx_file: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Classify the authorization entries attached to a transaction. Works offline.
     Entries {
-        /// The transaction as base64 XDR. Reads standard input when left out.
-        #[arg(long)]
-        tx: Option<String>,
+        #[command(flatten)]
+        source: Source,
     },
     /// Replay parts of a transaction against a copy of a live network's state.
     ///
@@ -51,9 +63,8 @@ enum Command {
         /// A Stellar RPC server, for example https://soroban-testnet.stellar.org
         #[arg(long, env = "STELLAR_RPC_URL", hide_env_values = true)]
         rpc_url: String,
-        /// The transaction as base64 XDR. Reads standard input when left out.
-        #[arg(long)]
-        tx: Option<String>,
+        #[command(flatten)]
+        source: Source,
         /// Submit detached parts this many ledgers from now instead of at once.
         #[arg(long, default_value_t = 0, value_name = "LEDGERS")]
         later: u32,
@@ -85,11 +96,24 @@ fn main() -> ExitCode {
     }
 }
 
+/// The names at which no detached part starts, each one once.
+///
+/// A part that broke an invariant counts as a match: the name is spelled correctly. A part that was
+/// skipped does not, because nobody knows whether it can be detached.
+fn unmatched<'a>(allow: &[&'a str], report: &Report) -> std::collections::BTreeSet<&'a str> {
+    let roots = report.detached().filter_map(|finding| finding.entry.root());
+    let detached: Vec<String> = roots.map(|root| root.function()).collect();
+    let names = allow.iter().copied();
+    names
+        .filter(|name| !detached.iter().any(|root| root == name))
+        .collect()
+}
+
 /// Returns whether anything was found.
 fn run(args: Args) -> Result<bool, Box<dyn std::error::Error>> {
     match args.command {
-        Command::Entries { tx } => {
-            let tx = tx::decode(&input(tx)?)?;
+        Command::Entries { source } => {
+            let tx = tx::decode(&input(source)?)?;
             let attached = entries::classify(&tx);
             match args.format {
                 Format::Text => print!("{}", entries::text(&tx, &attached)),
@@ -100,12 +124,12 @@ fn run(args: Args) -> Result<bool, Box<dyn std::error::Error>> {
         }
         Command::Replay {
             rpc_url,
-            tx,
+            source,
             later,
             allow,
             assume_signed,
         } => {
-            let tx = tx::decode(&input(tx)?)?;
+            let tx = tx::decode(&input(source)?)?;
             let report = replay::run(rpc::Http::new(&rpc_url), &tx, later, &assume_signed)?;
             match args.format {
                 Format::Text => print!("{}", replay::text(&tx, &report)),
@@ -113,6 +137,9 @@ fn run(args: Args) -> Result<bool, Box<dyn std::error::Error>> {
                 Format::Markdown => print!("{}", markdown::replay(&tx, &report)),
             }
             let allow: Vec<&str> = allow.iter().map(String::as_str).collect();
+            for name in unmatched(&allow, &report) {
+                eprintln!("warning: --allow {name} matched no detached part");
+            }
             let found = report.unexpected(&allow).count() > 0;
             if !found && report.skipped().count() > 0 {
                 return Err("some entries could not be replayed, see SKIPPED above".into());
@@ -122,14 +149,31 @@ fn run(args: Args) -> Result<bool, Box<dyn std::error::Error>> {
     }
 }
 
-fn input(tx: Option<String>) -> Result<String, Box<dyn std::error::Error>> {
-    if let Some(text) = tx {
+fn input(source: Source) -> Result<String, Box<dyn std::error::Error>> {
+    if let Some(text) = source.tx {
         return Ok(text);
     }
+    if let Some(path) = source.tx_file {
+        return Ok(read(&path)?);
+    }
     if std::io::stdin().is_terminal() {
-        return Err("pass a transaction with --tx or pipe one in".into());
+        return Err("pass a transaction with --tx or --tx-file, or pipe one in".into());
     }
     let mut text = String::new();
     std::io::stdin().read_to_string(&mut text)?;
     Ok(text)
+}
+
+/// Read a text file. Some Windows programs put a byte order mark in front, which is not part of the
+/// text, and some write UTF-16.
+fn read(path: &Path) -> Result<String, String> {
+    let bytes =
+        std::fs::read(path).map_err(|why| format!("cannot read {}: {why}", path.display()))?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        format!(
+            "cannot read {}: the file must be saved as UTF-8",
+            path.display()
+        )
+    })?;
+    Ok(text.trim_start_matches('\u{feff}').to_string())
 }

@@ -16,6 +16,9 @@ stellar contract invoke --network testnet --source alice --id CONTRACT_ID --buil
 strayauth replay --rpc-url https://soroban-testnet.stellar.org < tx.txt
 ```
 
+On Windows, use `--tx-file tx.txt` instead of `< tx.txt`. It works in every shell. In Windows PowerShell
+5.1, write the file with `| Out-File -Encoding utf8 tx.txt`, because `>` saves it as UTF-16 there.
+
 The program reads the ledger entries the call needs, runs the call on your machine, and replays its
 stray parts there. It does not ask for a key and it cannot submit anything. The transaction needs no
 authorization entries and no signature, because the program records what would be needed.
@@ -27,8 +30,12 @@ Without invariants it can say `DETACHED` but never `BROKEN`. Read the lines that
 call CB4I…JYMK.deposit
   DETACHED GDDL…7R6I signs CDLZ…CYSC.transfer; anyone holding it can submit it alone
              never written: CB4I…JYMK Shares(GDDL…7R6I)
+               none before, 100 as intended, none after the replay
              the call the user signed for no longer works
 ```
+
+The line below shows what the entry holds before the call, after the whole call and after the replay. It
+appears when these values are whole numbers. `none` means that the entry does not exist at that moment.
 
 ## Look at attached entries
 

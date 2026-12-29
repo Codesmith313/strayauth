@@ -14,6 +14,7 @@ Classifies the authorization entries attached to a transaction. Works offline.
 
 | Option | Meaning |
 | --- | --- |
+| `--tx-file <PATH>` | A UTF-8 file that holds the transaction. Cannot be combined with `--tx`. |
 | `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
 
 Entries with source-account credentials are reported as covered by the transaction signature. All
@@ -26,12 +27,18 @@ Runs the call locally on a copy of a network's state and replays its stray parts
 | Option | Meaning |
 | --- | --- |
 | `--rpc-url <URL>` | A Stellar RPC server. Also read from `STELLAR_RPC_URL`. Required. |
+| `--tx-file <PATH>` | A UTF-8 file that holds the transaction. Cannot be combined with `--tx`. |
 | `--tx <TX>` | The transaction as base64 XDR. Read from standard input when left out. |
-| `--later <LEDGERS>` | Submit detached parts this many ledgers from now. Default 0. |
+| `--later <LEDGERS>` | Submit detached parts this many ledgers from now. Default 0. A delay that ends too close to the highest ledger number is an error. |
 | `--allow <FUNCTION>` | Accept detached parts that start at this function. Can be repeated. |
 | `--assume-signed <CONTRACT>` | Take the approval of this smart wallet for granted. Can be repeated. |
 
 The URL never appears in an error message, because it may contain an API key.
+
+If no detached part starts at a name in `--allow`, a warning on standard error says so. The name may have a
+typing mistake, or its part is refused or tied by now. A part that was skipped was not checked, so it does not
+count as a match, and the name may still be needed. A part that broke an invariant counts as a match. The
+report and the exit code are the same with and without the warning.
 
 RPC methods used: `getLatestLedger`, `getNetwork` and `getLedgerEntries`. None of them changes
 anything.
@@ -47,4 +54,4 @@ too. Contract uploads, contract creations and classic operations are refused wit
 | --- | --- |
 | 0 | Checked, and nothing was found. |
 | 1 | Something can be submitted without the call. |
-| 2 | The check could not be done: bad input, network trouble, a failing call, or a skipped entry. |
+| 2 | The check could not be done: bad input, network trouble, a failing call, a ledger that kept changing, or a skipped entry. |

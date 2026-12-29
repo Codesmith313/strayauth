@@ -49,7 +49,7 @@ except XDR.
 | `crates/strayauth-cli/src/tx.rs` | Decodes a transaction, with size and depth limits. |
 | `crates/strayauth-cli/src/entries.rs` | The offline command. |
 | `crates/strayauth-cli/src/rpc.rs` | Three read-only RPC methods behind a trait that tests replace. |
-| `crates/strayauth-cli/src/replay.rs` | Feeds ledger entries to the library on demand and remembers failures. |
+| `crates/strayauth-cli/src/replay.rs` | Feeds ledger entries to the library on demand, remembers failures, and starts again if an entry changed. |
 | `crates/strayauth-cli/src/json.rs` | The machine-readable report. |
 
 ## Signatures in a replay

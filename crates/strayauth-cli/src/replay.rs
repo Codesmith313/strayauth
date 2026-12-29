@@ -22,7 +22,12 @@ pub enum ReplayError {
         network: u32,
         supported: u32,
     },
+    /// Every run used entries that changed before it was over.
+    Changing,
 }
+
+/// How often the call is probed before giving up on a ledger that keeps changing.
+const RUNS: u32 = 3;
 
 impl std::fmt::Display for ReplayError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -34,6 +39,11 @@ impl std::fmt::Display for ReplayError {
                 "the network runs protocol {network}, and this version of strayauth knows the \
                  rules up to protocol {supported}. Update strayauth"
             ),
+            Self::Changing => write!(
+                f,
+                "the ledger kept changing while it was read, in {RUNS} runs out of {RUNS}, so there is no \
+                 result. This happens with contracts that are used a lot. Trying again may help"
+            ),
         }
     }
 }
@@ -42,7 +52,7 @@ impl std::error::Error for ReplayError {}
 
 /// Fetches entries the first time they are needed and keeps them for later runs.
 struct Remote<T> {
-    rpc: T,
+    rpc: Rc<T>,
     cache: RefCell<BTreeMap<LedgerKey, Found>>,
     failure: RefCell<Option<RpcError>>,
 }
@@ -59,7 +69,7 @@ impl<T: Transport> SnapshotSource for Remote<T> {
         if self.failure.borrow().is_some() {
             return Ok(None);
         }
-        match rpc::ledger_entry(&self.rpc, key) {
+        match rpc::ledger_entry(&*self.rpc, key) {
             Ok(found) => {
                 let shared = share(&found);
                 self.cache.borrow_mut().insert((**key).clone(), found);
@@ -75,23 +85,54 @@ impl<T: Transport> SnapshotSource for Remote<T> {
     }
 }
 
+impl<T: Transport> Remote<T> {
+    /// Whether what was used is not the state of the ledger `sequence`, or has changed since it was read.
+    fn has_changed(&self, sequence: u32) -> Result<bool, RpcError> {
+        let cache = self.cache.borrow();
+        let keys: Vec<LedgerKey> = cache.keys().cloned().collect();
+        let now = rpc::ledger_entries(&*self.rpc, &keys)?;
+        let newer = |found: &Found| {
+            found
+                .as_ref()
+                .is_some_and(|(entry, _)| entry.last_modified_ledger_seq > sequence)
+        };
+        Ok(now.iter().ne(cache.values()) || now.iter().any(newer))
+    }
+}
+
 /// Probe the call in `tx` against the network behind `rpc`.
 ///
 /// Detached parts are submitted `later` ledgers after the current one. The contracts in
-/// `assume_signed` approve everything.
+/// `assume_signed` approve everything. If the ledger changes on the way, everything is done again.
 pub fn run(
     rpc: impl Transport + 'static,
     tx: &ContractTx,
     later: u32,
     assume_signed: &[ScAddress],
 ) -> Result<Report, ReplayError> {
+    let rpc = Rc::new(rpc);
+    for _ in 0..RUNS {
+        if let Some(outcome) = attempt(&rpc, tx, later, assume_signed)? {
+            return outcome.map_err(ReplayError::Probe);
+        }
+    }
+    Err(ReplayError::Changing)
+}
+
+/// One run with a new copy of the ledger. `None` if the copy is not the state of one ledger.
+fn attempt<T: Transport + 'static>(
+    rpc: &Rc<T>,
+    tx: &ContractTx,
+    later: u32,
+    assume_signed: &[ScAddress],
+) -> Result<Option<Result<Report, ProbeError>>, ReplayError> {
     let env = Env::default();
     let sha256 = |bytes: &[u8]| {
         env.crypto()
             .sha256(&Bytes::from_slice(&env, bytes))
             .to_array()
     };
-    let info = rpc::ledger_info(&rpc, sha256).map_err(ReplayError::Rpc)?;
+    let info = rpc::ledger_info(&**rpc, sha256).map_err(ReplayError::Rpc)?;
     let supported = env.ledger().get().protocol_version;
     if info.protocol_version > supported {
         return Err(ReplayError::Protocol {
@@ -99,8 +140,9 @@ pub fn run(
             supported,
         });
     }
+    let sequence = info.sequence_number;
     let remote = Rc::new(Remote {
-        rpc,
+        rpc: rpc.clone(),
         cache: RefCell::default(),
         failure: RefCell::default(),
     });
@@ -117,7 +159,9 @@ pub fn run(
     if let Some(error) = remote.failure.borrow_mut().take() {
         return Err(ReplayError::Rpc(error));
     }
-    outcome.map_err(ReplayError::Probe)
+    // An error of the probe is checked as well: the mixed copy may have caused it.
+    let changed = remote.has_changed(sequence).map_err(ReplayError::Rpc)?;
+    Ok((!changed).then_some(outcome))
 }
 
 fn address(env: &Env, address: &ScAddress) -> Address {
@@ -158,22 +202,41 @@ mod tests {
     use std::cell::Cell;
     use strayauth::{Call, Kind, LedgerSnapshot, Verdict};
 
+    /// What happens on the network after an answer about these keys.
+    type Event = Box<dyn Fn(&[LedgerKey], &mut LedgerSnapshot)>;
+
     /// Serves a saved ledger the way an RPC server would.
     struct Server {
-        ledger: LedgerSnapshot,
+        ledger: RefCell<LedgerSnapshot>,
         lookups: Rc<Cell<u32>>,
+        /// How often the ledger number was asked for, which each run does once.
+        runs: Rc<Cell<u32>>,
         fail_after: u32,
+        event: Event,
     }
 
     impl Transport for Server {
         fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
-            if method == "getLedgerEntries" {
-                self.lookups.set(self.lookups.get() + 1);
-                if self.lookups.get() > self.fail_after {
-                    return Err(RpcError("server went away".to_string()));
-                }
+            let mut ledger = self.ledger.borrow_mut();
+            if method == "getLatestLedger" {
+                self.runs.set(self.runs.get() + 1);
             }
-            Ok(answer(&self.ledger, method, &params))
+            if method != "getLedgerEntries" {
+                return Ok(answer(&ledger, method, &params));
+            }
+            self.lookups.set(self.lookups.get() + 1);
+            if self.lookups.get() > self.fail_after {
+                return Err(RpcError("server went away".to_string()));
+            }
+            let entries = answer(&ledger, method, &params);
+            let texts = params["keys"].as_array().unwrap().iter();
+            let keys: Vec<LedgerKey> = texts
+                .map(|text| {
+                    LedgerKey::from_xdr_base64(text.as_str().unwrap(), Limits::none()).unwrap()
+                })
+                .collect();
+            (self.event)(&keys, &mut ledger);
+            Ok(entries)
         }
     }
 
@@ -187,9 +250,11 @@ mod tests {
         let tx = decode(&envelope(1, None, invoke(call, vec![]))).unwrap();
         (
             Server {
-                ledger: saved.ledger,
+                ledger: RefCell::new(saved.ledger),
                 lookups: Rc::default(),
+                runs: Rc::default(),
                 fail_after,
+                event: Box::new(|_, _| {}),
             },
             tx,
         )
@@ -228,7 +293,13 @@ mod tests {
         assert_eq!(json["version"], 1);
         assert_eq!(json["findings"][0]["verdict"], "detached");
         assert_eq!(json["findings"][0]["root"]["function"], "transfer");
-        assert_eq!(json["findings"][0]["differences"][0]["kind"], "missing");
+        let difference = &json["findings"][0]["differences"][0];
+        assert_eq!(difference["kind"], "missing");
+        assert_eq!(difference["before"], serde_json::Value::Null);
+        assert_eq!(difference["intended"], "100");
+        assert_eq!(difference["detached"], serde_json::Value::Null);
+        assert!(text(&tx, &report)
+            .contains("\n               none before, 100 as intended, none after the replay\n"));
         assert_eq!(json["findings"][0]["callStillWorks"], false);
     }
 
@@ -247,6 +318,100 @@ mod tests {
         }
     }
 
+    /// The entry with the user's tokens. Every run of the probe reads it.
+    fn is_balance(key: &LedgerKey) -> bool {
+        format!("{key:?}").contains("Balance")
+    }
+
+    /// A new ledger closes, in which somebody changed the user's tokens.
+    fn change_balance(ledger: &mut LedgerSnapshot) {
+        ledger.sequence_number += 1;
+        let now = ledger.sequence_number;
+        let balance = ledger.ledger_entries.iter_mut();
+        let (_, (entry, _)) = balance
+            .into_iter()
+            .find(|(key, _)| is_balance(key))
+            .unwrap();
+        entry.last_modified_ledger_seq = now;
+    }
+
+    #[test]
+    fn an_entry_that_changes_halfway_starts_the_run_again() {
+        let (mut server, tx) = server(u32::MAX);
+        let (runs, changed) = (server.runs.clone(), Cell::new(false));
+        server.event = Box::new(move |keys, ledger| {
+            if keys.iter().any(is_balance) && !changed.replace(true) {
+                change_balance(ledger);
+            }
+        });
+        let report = run(server, &tx, 0, &[]).unwrap();
+        assert_eq!(report.findings[0].verdict, Verdict::Detached);
+        assert_eq!(runs.get(), 2);
+    }
+
+    #[test]
+    fn a_ledger_that_keeps_changing_is_an_error() {
+        let (mut server, tx) = server(u32::MAX);
+        let runs = server.runs.clone();
+        server.event = Box::new(|keys, ledger| {
+            if keys.iter().any(is_balance) {
+                change_balance(ledger);
+            }
+        });
+        let error = run(server, &tx, 0, &[]).unwrap_err();
+        assert_eq!(error, ReplayError::Changing);
+        assert_eq!(runs.get(), RUNS);
+        let message = error.to_string();
+        assert!(message.contains("the ledger kept changing"), "{message}");
+        assert!(message.contains("Trying again may help"), "{message}");
+    }
+
+    #[test]
+    fn a_new_ledger_without_changes_does_not_start_the_run_again() {
+        let (mut server, tx) = server(u32::MAX);
+        let runs = server.runs.clone();
+        server.event = Box::new(|_, ledger| ledger.sequence_number += 1);
+        let report = run(server, &tx, 0, &[]).unwrap();
+        assert_eq!(report.findings[0].verdict, Verdict::Detached);
+        assert_eq!(runs.get(), 1);
+    }
+
+    /// The first run sees a user without tokens, so the call fails in it.
+    #[test]
+    fn an_entry_that_appears_halfway_starts_a_failed_run_again() {
+        let (mut server, tx) = server(u32::MAX);
+        let runs = server.runs.clone();
+        let entries = &mut server.ledger.get_mut().ledger_entries;
+        let position = entries.iter().position(|(key, _)| is_balance(key)).unwrap();
+        let balance = Cell::new(Some(entries.remove(position)));
+        server.event = Box::new(move |keys, ledger| {
+            if keys.iter().any(is_balance) {
+                if let Some(balance) = balance.take() {
+                    ledger.ledger_entries.push(balance);
+                    change_balance(ledger);
+                }
+            }
+        });
+        let report = run(server, &tx, 0, &[]).unwrap();
+        assert_eq!(report.findings[0].verdict, Verdict::Detached);
+        assert_eq!(runs.get(), 2);
+    }
+
+    /// Nothing changes after it was read. The entry is newer than the ledger number of the run.
+    #[test]
+    fn an_entry_that_changes_before_it_is_read_starts_the_run_again() {
+        let (mut server, tx) = server(u32::MAX);
+        let (runs, changed) = (server.runs.clone(), Cell::new(false));
+        server.event = Box::new(move |keys, ledger| {
+            if !changed.replace(true) {
+                assert!(!keys.iter().any(is_balance), "the balance comes later");
+                change_balance(ledger);
+            }
+        });
+        run(server, &tx, 0, &[]).unwrap();
+        assert_eq!(runs.get(), 2);
+    }
+
     #[test]
     fn a_delay_does_not_change_the_verdict_when_nothing_expires() {
         let (server, tx) = server(u32::MAX);
@@ -255,11 +420,22 @@ mod tests {
     }
 
     #[test]
+    fn a_delay_that_is_too_long_is_an_error_that_names_it() {
+        let (server, tx) = server(u32::MAX);
+        let error = run(server, &tx, u32::MAX, &[]).unwrap_err();
+        assert_eq!(
+            error,
+            ReplayError::Probe(ProbeError::DelayTooLong(u32::MAX))
+        );
+        assert!(error.to_string().contains("4294967295 ledgers is too long"));
+    }
+
+    #[test]
     fn a_newer_protocol_is_an_error_that_says_what_to_do() {
         let (mut server, tx) = server(u32::MAX);
         let lookups = server.lookups.clone();
-        let supported = server.ledger.protocol_version;
-        server.ledger.protocol_version += 1;
+        let supported = server.ledger.get_mut().protocol_version;
+        server.ledger.get_mut().protocol_version += 1;
         let error = run(server, &tx, 0, &[]).unwrap_err();
         let network = supported + 1;
         assert_eq!(error, ReplayError::Protocol { network, supported });

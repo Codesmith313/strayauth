@@ -2,6 +2,7 @@
 
 use std::{
     io::Write,
+    path::PathBuf,
     process::{Command, Output, Stdio},
 };
 
@@ -104,4 +105,95 @@ fn markdown_output_is_a_table() {
         row.ends_with("| transfer | can be submitted without the call |"),
         "{row}"
     );
+}
+
+/// Write `bytes` to a file of this name in a directory that only tests use.
+fn file(name: &str, bytes: &[u8]) -> PathBuf {
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+/// Arguments that make each command read from `source`. Nothing answers at the server's address.
+fn commands<'a>(source: &[&'a str]) -> [Vec<&'a str>; 2] {
+    let replay = ["replay", "--rpc-url", "http://127.0.0.1:9"];
+    [
+        [&["entries"], source].concat(),
+        [&replay[..], source].concat(),
+    ]
+}
+
+#[test]
+fn a_file_gives_the_same_result_as_the_option() {
+    for (name, text, code) in [("stray.txt", STRAY, 1), ("tied.txt", TIED, 0)] {
+        let path = file(name, text.as_bytes());
+        let from_file = strayauth(&["entries", "--tx-file", path.to_str().unwrap()], "");
+        let from_option = strayauth(&["entries", "--tx", text.trim()], "");
+        assert_eq!(from_file.status.code(), Some(code));
+        assert_eq!(from_file, from_option);
+    }
+}
+
+/// It gets as far as asking the server, so the transaction was read.
+#[test]
+fn replay_reads_a_file_too() {
+    let path = file("replay.txt", STRAY.as_bytes());
+    let [_, args] = commands(&["--tx-file", path.to_str().unwrap()]);
+    let output = strayauth(&args, "");
+    assert_eq!(output.status.code(), Some(2));
+    let error = String::from_utf8(output.stderr).unwrap();
+    assert!(error.contains("RPC"), "{error}");
+}
+
+#[test]
+fn a_byte_order_mark_is_not_part_of_the_transaction() {
+    let path = file("mark.txt", format!("\u{feff}{STRAY}").as_bytes());
+    let output = strayauth(&["entries", "--tx-file", path.to_str().unwrap()], "");
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+}
+
+#[test]
+fn the_option_and_the_file_exclude_each_other() {
+    for args in commands(&["--tx", "AAAA", "--tx-file", "tx.txt"]) {
+        let output = strayauth(&args, "");
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            error.contains("'--tx <TX>'") && error.contains("'--tx-file <PATH>'"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_file_is_an_error_that_names_it() {
+    for args in commands(&["--tx-file", "no-such-file.txt"]) {
+        let output = strayauth(&args, STRAY);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            error.starts_with("error: cannot read no-such-file.txt: "),
+            "{error}"
+        );
+    }
+}
+
+/// `>` in Windows PowerShell 5.1 writes this.
+#[test]
+fn a_utf_16_file_is_an_error_that_says_what_to_do() {
+    let bytes: Vec<u8> = format!("\u{feff}{STRAY}")
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let path = file("utf-16.txt", &bytes);
+    for args in commands(&["--tx-file", path.to_str().unwrap()]) {
+        let output = strayauth(&args, "");
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            error.contains("utf-16.txt") && error.contains("must be saved as UTF-8"),
+            "{error}"
+        );
+    }
 }

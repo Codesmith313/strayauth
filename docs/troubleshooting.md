@@ -26,6 +26,10 @@ order is paid" instead.
 **A test fails with `not shown to be tied` and the report says `SKIPPED`.** The entry was not
 examined. This is not a finding. It means you have no answer for that entry.
 
+**`the code of the invariant or watched number ... panicked`.** Your closure panicked, for example on
+`unwrap`. The panic's own message on standard error names the line. After a replay the ledger can be in a
+state that your call never leaves, so handle that case in the closure instead of assuming it away.
+
 **`mismatched types` between two versions of `soroban_sdk`.** Your contract and strayauth must use the
 same version. This release needs 30.1.0.
 
@@ -36,6 +40,9 @@ same version. This release needs 30.1.0.
 
 **`RPC: getLedgerEntries failed: HTTP status 429`.** The server limits requests, and was still busy
 after four attempts. Wait, or use another server.
+
+**`the ledger kept changing while it was read`.** In all three runs, somebody changed an entry that the call
+uses. A result would have mixed two states of the ledger, so there is none. Try again, perhaps at a quieter time.
 
 **`the network runs protocol 31, and this version of strayauth knows the rules up to protocol 30`.** The
 network was upgraded, and its rules may have changed. Update strayauth. If there is no newer version,
