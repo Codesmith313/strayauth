@@ -198,7 +198,10 @@ mod tests {
         tests::{envelope, invoke},
     };
     use serde_json::Value;
-    use soroban_sdk::testutils::Address as _;
+    use soroban_sdk::{
+        testutils::Address as _,
+        xdr::{Limits, ReadXdr},
+    };
     use std::cell::Cell;
     use strayauth::{Call, Kind, LedgerSnapshot, Verdict};
 
