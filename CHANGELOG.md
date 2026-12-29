@@ -5,11 +5,35 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## Unreleased
 
+### Added
+
+- Reports show what a ledger entry holds before the call, after the whole call and after the replay, when these
+  values are whole numbers. JSON has them as `before`, `intended` and `detached`, and the library as
+  `Difference::numbers` ([#24](https://github.com/standing-order-labs/strayauth/issues/24)).
+- `strayauth entries` and `strayauth replay` read the transaction from a file with `--tx-file`, which works the
+  same in every shell ([#10](https://github.com/standing-order-labs/strayauth/issues/10)).
+
 ### Changed
 
 - `strayauth replay` reads every ledger entry that it used once more at the end. If one has changed, it starts
   again, three runs in total, and then ends with exit code 2. Before, a result could mix two states of the
   ledger ([#22](https://github.com/standing-order-labs/strayauth/issues/22)).
+- When the code of an invariant or a watched number panics after a replay, that entry is shown as not checked,
+  with the name, and the other entries still get their results. When it panics before any replay, the probe
+  ends in the new error `ProbeError::Panicked` with the name. Before, the panic ended the whole probe
+  ([#47](https://github.com/standing-order-labs/strayauth/issues/47)).
+- `Skip` has a new case, `Panicked`, and is not `Copy` any more, because it holds the name. Code that matches
+  every case of `Skip` or `ProbeError` has to add the new ones.
+- `strayauth` RPC errors now explain when a server does not return JSON or JSON-RPC (for example, a Horizon URL instead of a Stellar RPC server) without printing the URL ([#41](https://github.com/standing-order-labs/strayauth/issues/41)).
+- `ProbeError` has a new case, `DelayTooLong`. Code that matches every case has to add it.
+
+### Fixed
+
+- A temporary entry whose lifetime has ended counts as missing. Before, its old value was compared, although no
+  contract can read it any more.
+- A delay that is too long for the host ends in an error that names it, for `Probe::later` and for
+  `strayauth replay --later`. Before, the SDK panicked in the middle of the replay
+  ([#40](https://github.com/standing-order-labs/strayauth/issues/40)).
 
 ## 0.1.1 - 2026-12-24
 

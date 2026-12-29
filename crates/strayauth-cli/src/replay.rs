@@ -320,7 +320,13 @@ mod tests {
         assert_eq!(json["version"], 1);
         assert_eq!(json["findings"][0]["verdict"], "detached");
         assert_eq!(json["findings"][0]["root"]["function"], "transfer");
-        assert_eq!(json["findings"][0]["differences"][0]["kind"], "missing");
+        let difference = &json["findings"][0]["differences"][0];
+        assert_eq!(difference["kind"], "missing");
+        assert_eq!(difference["before"], serde_json::Value::Null);
+        assert_eq!(difference["intended"], "100");
+        assert_eq!(difference["detached"], serde_json::Value::Null);
+        assert!(text(&tx, &report)
+            .contains("\n               none before, 100 as intended, none after the replay\n"));
         assert_eq!(json["findings"][0]["callStillWorks"], false);
     }
 
@@ -438,6 +444,17 @@ mod tests {
         let (server, tx) = server(u32::MAX);
         let report = run(server, &tx, 100, &[]).unwrap();
         assert_eq!(report.findings[0].verdict, Verdict::Detached);
+    }
+
+    #[test]
+    fn a_delay_that_is_too_long_is_an_error_that_names_it() {
+        let (server, tx) = server(u32::MAX);
+        let error = run(server, &tx, u32::MAX, &[]).unwrap_err();
+        assert_eq!(
+            error,
+            ReplayError::Probe(ProbeError::DelayTooLong(u32::MAX))
+        );
+        assert!(error.to_string().contains("4294967295 ledgers is too long"));
     }
 
     #[test]

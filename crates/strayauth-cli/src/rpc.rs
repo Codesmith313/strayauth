@@ -78,10 +78,11 @@ impl Transport for Http {
         let mut response = self
             .send(&body)
             .map_err(|error| RpcError(format!("{method} failed: {}", describe(&error))))?;
-        let answer: Value = response
-            .body_mut()
-            .read_json()
-            .map_err(|_| RpcError(format!("{method} did not return JSON")))?;
+        let answer: Value = response.body_mut().read_json().map_err(|_| {
+            RpcError(format!(
+                "{method} did not return JSON; the address does not look like a Stellar RPC server (Horizon is a different service)"
+            ))
+        })?;
         result(method, answer)
     }
 }
@@ -98,6 +99,11 @@ fn describe(error: &ureq::Error) -> String {
 fn result(method: &str, mut answer: Value) -> Result<Value, RpcError> {
     if let Some(message) = answer["error"]["message"].as_str() {
         return Err(RpcError(format!("{method} failed: {message}")));
+    }
+    if answer["result"].is_null() && answer.get("jsonrpc").is_none() {
+        return Err(RpcError(format!(
+            "{method} did not return JSON-RPC; the address does not look like a Stellar RPC server (Horizon is a different service)"
+        )));
     }
     match answer["result"].take() {
         Value::Null => Err(unexpected(method, "result")),
@@ -423,5 +429,37 @@ pub(crate) mod tests {
         let rpc = Http::new("http://127.0.0.1:9/secret-api-key");
         let error = rpc.request("getNetwork", Value::Null).unwrap_err();
         assert!(!error.to_string().contains("secret-api-key"), "{error}");
+    }
+
+    #[test]
+    fn non_json_rpc_response_explains_wrong_server_and_hides_url() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut part = [0_u8; 256];
+            while !request.ends_with(b"}") {
+                let read = stream.read(&mut part).unwrap();
+                assert!(read > 0, "the client hung up");
+                request.extend_from_slice(&part[..read]);
+            }
+            let body = r#"{"horizon_version":"2.0.0"}"#;
+            let length = body.len();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                 Content-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+            )
+            .unwrap();
+        });
+        let rpc = Http::new(&format!("http://{address}/secret-api-key"));
+        let error = rpc.request("getNetwork", Value::Null).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("Stellar RPC server"), "{message}");
+        assert!(message.contains("Horizon"), "{message}");
+        assert!(!message.contains("secret-api-key"), "{message}");
+        server.join().unwrap();
     }
 }

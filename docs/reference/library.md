@@ -23,7 +23,7 @@ A repeatable scenario. All methods return the probe, so they chain.
 | `Probe::new(setup, call)` | The ledger before the call, and the call. |
 | `invariant(name, holds)` | Something that must stay true. |
 | `watch(name, read)` | A number to show in the report. |
-| `later(ledgers)` | Replay after this many ledgers. |
+| `later(ledgers)` | Replay after this many ledgers. If the host cannot work with a delay that long, `run` returns `ProbeError::DelayTooLong`. |
 | `submitted_by(who)` | Name the person who submits the transaction. Their entries are `Covered`. |
 | `assume_signed_by(who)` | Take the approval of a deployed contract, such as a smart wallet, for granted. |
 | `on_ledger(snapshot)` | Start from saved ledger state. |
@@ -39,7 +39,7 @@ A repeatable scenario. All methods return the probe, so they chain.
 | --- | --- |
 | `detached()` | Findings that went through alone, broken or not. |
 | `broken()` | Findings that broke an invariant. |
-| `skipped()` | Findings that could not be replayed. |
+| `skipped()` | Findings that were not checked: not replayed, or an invariant or watched number panicked afterwards. |
 | `unexpected(functions)` | Detached findings, minus unbroken ones that start at these functions. |
 | `assert_no_stray_auth()` and the other two | Panic with the report. See [Writing probes](../guides/writing-probes.md#pick-an-assertion). |
 
@@ -49,7 +49,7 @@ A repeatable scenario. All methods return the probe, so they chain.
 | `verdict` | See [Concepts](../concepts.md#verdicts). |
 | `after` | Earlier stray entries that had to go first. |
 | `watched` | Watched numbers: before, as intended, after the replay. |
-| `differences` | Ledger entries that end up differently. |
+| `differences` | Ledger entries that end up differently. `numbers` holds the values before, as intended and after the replay, if they are whole numbers. |
 | `call_still_works` | Whether the user's own call works after the replay. |
 
 ## Stability
