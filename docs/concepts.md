@@ -47,7 +47,7 @@ decides is whether something was supposed to happen *together* with the inner ca
 | `Refused` | The entry is stray, but the inner contract refused it. |
 | `Detached` | The inner call went through without the outer one. No invariant broke. |
 | `Broken` | It went through and broke an invariant you gave. |
-| `Skipped` | It could not be replayed. Treat it as unknown. |
+| `Skipped` | It could not be replayed, or an invariant or watched number panicked afterwards. Treat it as unknown. |
 
 ## Repair
 

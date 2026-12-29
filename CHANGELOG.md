@@ -7,6 +7,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
+- When the code of an invariant or a watched number panics after a replay, that entry is shown as not checked,
+  with the name, and the other entries still get their results. When it panics before any replay, the probe
+  ends in the new error `ProbeError::Panicked` with the name. Before, the panic ended the whole probe
+  ([#47](https://github.com/standing-order-labs/strayauth/issues/47)).
+- `Skip` has a new case, `Panicked`, and is not `Copy` any more, because it holds the name. Code that matches
+  every case of `Skip` or `ProbeError` has to add the new ones.
 - `strayauth` RPC errors now explain when a server does not return JSON or JSON-RPC (for example, a Horizon URL instead of a Stellar RPC server) without printing the URL ([#41](https://github.com/standing-order-labs/strayauth/issues/41)).
 - `ProbeError` has a new case, `DelayTooLong`. Code that matches every case has to add it.
 

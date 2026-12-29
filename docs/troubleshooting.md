@@ -26,6 +26,10 @@ order is paid" instead.
 **A test fails with `not shown to be tied` and the report says `SKIPPED`.** The entry was not
 examined. This is not a finding. It means you have no answer for that entry.
 
+**`the code of the invariant or watched number ... panicked`.** Your closure panicked, for example on
+`unwrap`. The panic's own message on standard error names the line. After a replay the ledger can be in a
+state that your call never leaves, so handle that case in the closure instead of assuming it away.
+
 **`mismatched types` between two versions of `soroban_sdk`.** Your contract and strayauth must use the
 same version. This release needs 30.1.0.
 
