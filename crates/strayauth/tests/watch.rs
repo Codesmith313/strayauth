@@ -62,4 +62,7 @@ fn a_watched_number_is_found_by_its_name() {
         finding.watched_number("user tokens").map(|w| w.detached),
         Some(900)
     );
+    // Names are matched exactly.
+    assert_eq!(finding.watched_number("user share"), None);
+    assert_eq!(finding.watched_number("User shares"), None);
 }
