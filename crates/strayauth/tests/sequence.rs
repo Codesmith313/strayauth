@@ -179,3 +179,24 @@ fn a_take_that_needs_the_approval_but_not_the_lock_is_found() {
     assert_eq!(take.after, [0]);
     assert_eq!(take.watched[0].detached, 1);
 }
+
+#[test]
+fn when_the_limit_is_reached_the_entry_is_not_checked() {
+    let report = latch(Some(0));
+    assert_eq!(
+        report.findings[2].verdict,
+        Verdict::Skipped(Skip::TooManyOrders(0))
+    );
+    let text = report.to_string();
+    assert!(text.contains("  SKIPPED  "), "{text}");
+    assert!(text.contains("raise it with `max_orders`"), "{text}");
+}
+
+#[test]
+fn one_replay_is_enough_when_the_first_order_works() {
+    let take = &latch(Some(1)).findings[2];
+    assert_eq!(
+        (&take.verdict, &take.after[..]),
+        (&Verdict::Detached, &[0][..])
+    );
+}
