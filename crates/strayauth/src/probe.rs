@@ -674,7 +674,6 @@ fn attempt(env: &Env, call: &Call) -> Result<ScVal, String> {
     }
 }
 
-/// Short form of an address for reports: the first and last four characters.
 /// Calls `visit` with every order of `length` different numbers below `count`, in lexicographic order,
 /// until it returns true. Returns whether it did. Nothing is collected, because there can be millions.
 fn orders<E>(
@@ -700,6 +699,7 @@ fn orders<E>(
     Ok(false)
 }
 
+/// Short form of an address for reports: the first and last four characters.
 pub(crate) fn short(address: &ScAddress) -> String {
     let full = address.to_string();
     match (full.get(..4), full.get(full.len().saturating_sub(4)..)) {
