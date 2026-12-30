@@ -243,6 +243,12 @@ impl std::fmt::Display for Finding {
 }
 
 impl Finding {
+    /// The watched number with this name, or `None` if nothing by that name was watched or the inner
+    /// call did not go through. Tests that watch several numbers no longer depend on their order.
+    pub fn watched_number(&self, name: &str) -> Option<&Watched> {
+        self.watched.iter().find(|watched| watched.name == name)
+    }
+
     /// The function the entry starts at, with the contract shortened.
     pub fn root_label(&self) -> String {
         match self.entry.root() {
