@@ -41,3 +41,25 @@ fn nothing_is_watched_when_nothing_was_submitted() {
         .unwrap();
     assert!(report.findings[0].watched.is_empty());
 }
+
+#[test]
+fn a_watched_number_is_found_by_its_name() {
+    let report = common::deposit(common::loose, 100)
+        .watch("user tokens", |env, s| {
+            common::balance(env, &s.token, &s.user)
+        })
+        .watch("user shares", |env, s| {
+            vault_loose::VaultLooseClient::new(env, &s.vault).shares(&s.user)
+        })
+        .run()
+        .unwrap();
+    let finding = &report.findings[0];
+    assert_eq!(
+        finding.watched_number("user shares"),
+        Some(&watched("user shares", 0, 100, 0))
+    );
+    assert_eq!(
+        finding.watched_number("user tokens").map(|w| w.detached),
+        Some(900)
+    );
+}
