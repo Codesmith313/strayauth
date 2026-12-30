@@ -1,6 +1,15 @@
 //! What a probe found.
 
-use crate::{enforce::Unsupported, probe::short, state::Difference, Call, Entry};
+use crate::{
+    enforce::Unsupported,
+    probe::short,
+    state::{value, whole_number, Difference},
+    Call, Entry,
+};
+use soroban_sdk::xdr::ScVal;
+
+/// The most characters that one argument takes in a report. Longer values are cut.
+const LONGEST: usize = 24;
 
 /// What happened when one entry was submitted without the call it was signed for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -253,5 +262,84 @@ impl Finding {
             ),
             None => "contract creation".to_string(),
         }
+    }
+
+    /// The arguments of the call where the entry starts, as the text report prints them, such as
+    /// `with CAAA…D2KM, 7`. `None` for a contract creation.
+    ///
+    /// Addresses are shortened, and a value longer than 24 characters is cut.
+    pub fn arguments(&self) -> Option<String> {
+        let root = self.entry.root()?;
+        let args = root.as_xdr().args.as_slice();
+        Some(match args {
+            [] => "with no arguments".to_string(),
+            _ => format!(
+                "with {}",
+                args.iter()
+                    .map(argument)
+                    .collect::<std::vec::Vec<_>>()
+                    .join(", ")
+            ),
+        })
+    }
+}
+
+/// One argument: a number in full, bytes in hexadecimal, anything else like a storage key.
+fn argument(v: &ScVal) -> String {
+    let text = match v {
+        ScVal::Bytes(bytes) => {
+            let hex: String = bytes.0.iter().map(|byte| format!("{byte:02x}")).collect();
+            format!("0x{hex}")
+        }
+        _ => whole_number(v).unwrap_or_else(|| value(v)),
+    };
+    cut(&text)
+}
+
+/// At most [`LONGEST`] characters, the last of them `…` when something was left out.
+fn cut(text: &str) -> String {
+    if text.chars().count() <= LONGEST {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(LONGEST - 1).collect();
+    out.push('…');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use soroban_sdk::xdr::{ContractId, Hash, Int128Parts, ScAddress, ScBytes, ScString};
+
+    fn contract(byte: u8) -> ScVal {
+        ScVal::Address(ScAddress::Contract(ContractId(Hash([byte; 32]))))
+    }
+
+    fn amount(n: u64) -> ScVal {
+        ScVal::I128(Int128Parts { hi: 0, lo: n })
+    }
+
+    #[test]
+    fn short_values_are_kept_and_long_ones_cut() {
+        assert_eq!(cut("transfer"), "transfer");
+        let long = "x".repeat(40);
+        let cut_off = cut(&long);
+        assert_eq!(cut_off.chars().count(), LONGEST);
+        assert!(cut_off.ends_with('…'));
+        assert_eq!(cut(&"y".repeat(LONGEST)), "y".repeat(LONGEST));
+    }
+
+    #[test]
+    fn numbers_bytes_and_strings_read_as_written() {
+        assert_eq!(argument(&amount(100)), "100");
+        assert_eq!(
+            argument(&ScVal::Bytes(ScBytes(vec![0xab, 0x01].try_into().unwrap()))),
+            "0xab01"
+        );
+        let text = ScVal::String(ScString(
+            "a very long note that goes on".try_into().unwrap(),
+        ));
+        assert_eq!(argument(&text).chars().count(), LONGEST);
+        assert!(argument(&contract(0)).contains('…'));
     }
 }
