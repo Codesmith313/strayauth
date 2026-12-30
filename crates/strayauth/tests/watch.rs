@@ -40,6 +40,7 @@ fn nothing_is_watched_when_nothing_was_submitted() {
         .run()
         .unwrap();
     assert!(report.findings[0].watched.is_empty());
+    assert_eq!(report.findings[0].watched_number("one"), None);
 }
 
 #[test]
