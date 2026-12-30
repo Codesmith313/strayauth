@@ -220,6 +220,12 @@ impl std::fmt::Display for Finding {
             }
             Verdict::Skipped(why) => writeln!(f, "  SKIPPED  {who} signs {root}: {why}")?,
         }
+        // Under the user's own call they add nothing: the user chose them.
+        if self.verdict != Verdict::Tied {
+            if let Some(arguments) = self.arguments() {
+                writeln!(f, "             {arguments}")?;
+            }
+        }
         if !self.after.is_empty() {
             let count = self.after.len();
             writeln!(
