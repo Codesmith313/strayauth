@@ -707,3 +707,43 @@ pub(crate) fn short(address: &ScAddress) -> String {
         _ => full,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::orders;
+
+    fn all(count: usize, length: usize) -> std::vec::Vec<std::vec::Vec<usize>> {
+        let mut seen = std::vec::Vec::new();
+        let mut visit = |order: &[usize]| -> Result<bool, ()> {
+            seen.push(order.to_vec());
+            Ok(false)
+        };
+        assert_eq!(
+            orders(count, length, &mut std::vec::Vec::new(), &mut visit),
+            Ok(false)
+        );
+        seen
+    }
+
+    #[test]
+    fn every_order_of_two_out_of_three() {
+        assert_eq!(all(3, 2), [[0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]]);
+        assert_eq!(all(3, 1), [[0], [1], [2]]);
+        assert_eq!(all(3, 3).len(), 6);
+        assert_eq!(all(0, 1), std::vec::Vec::<std::vec::Vec<usize>>::new());
+    }
+
+    #[test]
+    fn the_search_stops_when_asked() {
+        let mut seen = 0;
+        let mut visit = |order: &[usize]| -> Result<bool, ()> {
+            seen += 1;
+            Ok(order == [1, 0])
+        };
+        assert_eq!(
+            orders(3, 2, &mut std::vec::Vec::new(), &mut visit),
+            Ok(true)
+        );
+        assert_eq!(seen, 3);
+    }
+}
