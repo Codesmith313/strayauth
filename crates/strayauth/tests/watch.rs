@@ -31,6 +31,12 @@ fn a_replay_takes_the_tokens_but_issues_no_shares() {
             watched("user shares", 0, 100, 0)
         ]
     );
+    // The same, without depending on the order in which the numbers were watched.
+    let shares = report.findings[0].watched_number("user shares").unwrap();
+    assert_eq!(
+        (shares.before, shares.intended, shares.detached),
+        (0, 100, 0)
+    );
 }
 
 #[test]
