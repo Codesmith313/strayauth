@@ -200,3 +200,12 @@ fn one_replay_is_enough_when_the_first_order_works() {
         (&Verdict::Detached, &[0][..])
     );
 }
+
+#[test]
+fn the_approval_and_the_lock_work_alone() {
+    let report = latch(None);
+    for finding in &report.findings[..2] {
+        assert_eq!(finding.verdict, Verdict::Detached, "{report}");
+        assert!(finding.after.is_empty(), "{report}");
+    }
+}
