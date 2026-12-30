@@ -267,10 +267,15 @@ impl Finding {
     /// The arguments of the call where the entry starts, as the text report prints them, such as
     /// `with CAAA…D2KM, 7`. `None` for a contract creation.
     ///
-    /// Addresses are shortened, and a value longer than 24 characters is cut.
+    /// Addresses are shortened, and a value longer than 24 characters is cut. A transfer is the
+    /// exception: its amount and its recipient decide how bad a finding is, so they are printed whole,
+    /// as `transfers 100 to CAAA…` with the whole address.
     pub fn arguments(&self) -> Option<String> {
         let root = self.entry.root()?;
         let args = root.as_xdr().args.as_slice();
+        if let Some(transfer) = transfer(&root.function(), args) {
+            return Some(transfer);
+        }
         Some(match args {
             [] => "with no arguments".to_string(),
             _ => format!(
@@ -281,6 +286,16 @@ impl Finding {
                     .join(", ")
             ),
         })
+    }
+}
+
+/// `transfer(from, to, amount)` of the token interface, with nothing shortened or cut.
+fn transfer(function: &str, args: &[ScVal]) -> Option<String> {
+    match (function, args) {
+        ("transfer", [ScVal::Address(_), ScVal::Address(to), amount]) => {
+            Some(format!("transfers {} to {to}", whole_number(amount)?))
+        }
+        _ => None,
     }
 }
 
@@ -341,5 +356,29 @@ mod tests {
         ));
         assert_eq!(argument(&text).chars().count(), LONGEST);
         assert!(argument(&contract(0)).contains('…'));
+    }
+
+    #[test]
+    fn a_transfer_names_its_amount_and_whole_recipient() {
+        let to = ScAddress::Contract(ContractId(Hash([7; 32]))).to_string();
+        let args = [contract(1), contract(7), amount(1_000_000_000_000)];
+        assert_eq!(
+            transfer("transfer", &args),
+            Some(format!("transfers 1000000000000 to {to}"))
+        );
+        assert_eq!(to.len(), 56);
+    }
+
+    #[test]
+    fn other_calls_are_not_read_as_transfers() {
+        assert_eq!(
+            transfer("deposit", &[contract(1), contract(2), amount(5)]),
+            None
+        );
+        assert_eq!(transfer("transfer", &[contract(1), amount(5)]), None);
+        assert_eq!(
+            transfer("transfer", &[contract(1), contract(2), contract(3)]),
+            None
+        );
     }
 }
