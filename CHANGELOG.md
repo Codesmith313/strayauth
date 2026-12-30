@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- `Finding::watched_number` returns the watched number with a given name, so that tests do not depend on the
+  order of the numbers ([#15](https://github.com/standing-order-labs/strayauth/issues/15)).
 - `strayauth replay` prints a warning on standard error for each name in `--allow` that matched no detached
   part, such as one with a typing mistake. The report and the exit code do not change
   ([#35](https://github.com/standing-order-labs/strayauth/issues/35)).
