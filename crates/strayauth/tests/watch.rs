@@ -67,3 +67,16 @@ fn a_watched_number_is_found_by_its_name() {
     assert_eq!(finding.watched_number("user share"), None);
     assert_eq!(finding.watched_number("User shares"), None);
 }
+
+#[test]
+fn the_first_number_with_a_repeated_name_is_found() {
+    let report = common::deposit(common::loose, 100)
+        .watch("twice", |_, _| 1)
+        .watch("twice", |_, _| 2)
+        .run()
+        .unwrap();
+    assert_eq!(
+        report.findings[0].watched_number("twice").map(|w| w.before),
+        Some(1)
+    );
+}
